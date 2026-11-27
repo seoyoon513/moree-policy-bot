@@ -39,8 +39,30 @@ def classify_failure(e: Exception) -> tuple[str, bool]:
     return f"{type(e).__name__}: {e}"[:500], True
 
 
+# 지금 실행 중인 작업 키 (이 프로세스 안). 승인 직후 실행과 백그라운드 처리기가 같은 작업을 동시에 집지 않게 한다.
+# 원장 줄을 쓴 뒤 노션 저장이 끝나기 전에 처리기가 돌면 장부에 결과가 없어 '실행 대상'으로 보이고, 같은 덮어쓰기가
+# 두 번 돌았다 → 노션 본문 중복 + 한쪽은 400(이미 보관된 블록 수정) → dead·운영 알림 오탐 (2026-11-27 테스트 서버).
+# 승인과 처리기는 같은 API 프로세스·같은 이벤트 루프에서 돈다(uvicorn worker 1) → 프로세스 안 집합이면 충분하다.
+# 확인(_claim)과 표시 사이에 await가 없어 루프 안에서는 원자적이다. 다른 프로세스(scripts.outbox retry)와는 막지 않는다.
+_running: set[str] = set()
+
+
+def _claim(op: PendingOp, outbox: Outbox) -> bool:
+    """이 작업을 실행해도 되면 실행 중으로 표시하고 True. 다른 쪽이 실행 중이거나, 목록을 만든 뒤 이미 끝났으면 False."""
+    if op.key in _running:
+        log.info("다른 쪽이 실행 중이라 건너뜀 (%s)", op.key, extra={"op": op.key})
+        return False
+    if (outbox.latest().get(op.key) or {}).get("result") == "done":
+        return False
+    _running.add(op.key)
+    return True
+
+
 async def run_notion(op: PendingOp, outbox: Outbox, repo: DecisionRepository) -> str | None:
-    """노션 결정 기록 저장. 성공하면 URL, 실패하면 None (장부에 failed/dead)."""
+    """노션 결정 기록 저장. 성공하면 URL, 실패하면 None (장부에 failed/dead).
+    다른 쪽이 이미 실행 중이면 실행하지 않고, 끝나 있으면 그 URL·아직이면 None (장부는 그쪽이 남긴다)."""
+    if not _claim(op, outbox):
+        return outbox.notion_url(op.record)
     try:
         url = await (repo.update(op.record, op.history) if op.history else repo.add(op.record))
     except Exception as e:  # noqa: BLE001 — 원장은 이미 저장됐다. 실패를 장부에 남기고 다음에 다시
@@ -49,8 +71,11 @@ async def run_notion(op: PendingOp, outbox: Outbox, repo: DecisionRepository) ->
         if outbox.fail(op.key, error, retryable=retryable)["result"] == "dead":
             await asyncio.to_thread(_alert_dead, op, error)  # 웹훅은 블로킹 HTTP라 이벤트 루프 밖에서
         return None
-    outbox.done(op.key, notion_url=url)
-    return url
+    else:
+        outbox.done(op.key, notion_url=url)  # 장부에 done을 남긴 뒤에 실행 중 표시를 푼다
+        return url
+    finally:
+        _running.discard(op.key)
 
 
 def _alert_dead(op: PendingOp, error: str) -> None:
@@ -63,27 +88,34 @@ def _alert_dead(op: PendingOp, error: str) -> None:
 
 
 async def run_reflect(ops: list[PendingOp], outbox: Outbox, user: str | None = None) -> list:
-    """정책서 반영 제안. 노션 저장이 아직 안 끝난 기록은 건너뛴다(기록 링크가 필요해서) → 다음 차례에."""
-    ready = [(op, url) for op in ops if (url := outbox.notion_url(op.record))]
+    """정책서 반영 제안. 노션 저장이 아직 안 끝난 기록은 건너뛴다(기록 링크가 필요해서) → 다음 차례에.
+    다른 쪽이 실행 중인 작업도 건너뛴다 (같은 제안을 두 번 넣지 않게)."""
+    ready = [(op, url) for op in ops if (url := outbox.notion_url(op.record)) and _claim(op, outbox)]
     if not ready:
         return []
-    outcomes = await spec_reflect.reflect_records([(op.record, url) for op, url in ready], user=user)
-    by_id = {o.record_id: o for o in outcomes}
-    for op, _ in ready:
-        o = by_id.get(op.record["id"])
-        if o is None or o.action == "error":
-            error = (o.note if o else None) or "정책서 반영 결과 없음"
-            if outbox.fail(op.key, error)["result"] == "dead":
-                await asyncio.to_thread(_alert_dead, op, error)
-        else:
-            outbox.done(op.key, action=o.action)
-    return outcomes
+    try:
+        outcomes = await spec_reflect.reflect_records([(op.record, url) for op, url in ready], user=user)
+        by_id = {o.record_id: o for o in outcomes}
+        for op, _ in ready:
+            o = by_id.get(op.record["id"])
+            if o is None or o.action == "error":
+                error = (o.note if o else None) or "정책서 반영 결과 없음"
+                if outbox.fail(op.key, error)["result"] == "dead":
+                    await asyncio.to_thread(_alert_dead, op, error)
+            else:
+                outbox.done(op.key, action=o.action)
+        return outcomes
+    finally:
+        for op, _ in ready:
+            _running.discard(op.key)
 
 
 async def run_pending(outbox: Outbox, repo: DecisionRepository | None, *, keys: set[str] | None = None,
                       only_due: bool = True, user: str | None = None) -> dict:
     """장부에서 done이 아닌 작업을 실행. keys를 주면 그 작업만, only_due=False면 next_at을 무시(수동 재시도)."""
     ops = [p for p in outbox.pending() if (keys is None or p.key in keys) and (not only_due or p.due())]
+    running = [p for p in ops if p.key in _running]  # 승인 직후 실행 등 다른 쪽이 하는 중 → 그쪽이 장부에 남긴다
+    ops = [p for p in ops if p.key not in _running]
     notion_ops = [p for p in ops if p.op == NOTION_UPSERT]
     done = failed = 0
     if notion_ops and repo is None:
@@ -96,8 +128,8 @@ async def run_pending(outbox: Outbox, repo: DecisionRepository | None, *, keys: 
             failed += 1
     reflect_ops = [p for p in ops if p.op == SPEC_REFLECT]
     outcomes = await run_reflect(reflect_ops, outbox, user=user) if reflect_ops else []
-    return {"notion_done": done, "notion_failed": failed, "reflect_outcomes": outcomes,
-            "remaining": len(outbox.pending())}
+    return {"notion_done": done, "notion_failed": failed, "skipped_running": len(running),
+            "reflect_outcomes": outcomes, "remaining": len(outbox.pending())}
 
 
 def keys_for(records: list[dict], op: str) -> set[str]:
