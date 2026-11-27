@@ -1,6 +1,11 @@
 # 실행:  docker compose up -d --build
 # 로그:  docker compose logs -f bot   (또는 api)
 # 중지:  docker compose down
+#
+# 환경별 실행 (test/prod를 한 컴퓨터에서 같이 띄울 수 있게 프로젝트·env 파일·데이터·포트·이미지를 나눈다):
+#   docker compose --env-file compose/test.env up -d --build    # .env.test, ./data-test, 8001
+#   docker compose --env-file compose/prod.env up -d --build    # .env.prod, ./data,      8000
+# --env-file 없이 실행하면 아래 기본값(.env, ./data, 8000)으로 예전과 똑같이 뜬다.
 
 # 로그 회전: Docker 기본 json-file 로그는 크기 제한이 없어 공용 서버 디스크를 채울 수 있다 (컨테이너당 최대 30MB)
 x-logging: &default-logging
@@ -12,8 +17,8 @@ x-logging: &default-logging
 services:
   api:
     build: .
-    image: policy-bot:latest
-    env_file: .env
+    image: policy-bot:${IMAGE_TAG:-latest}
+    env_file: ${ENV_FILE:-.env}
     environment:
       CHROMA_PATH: /app/data/mori-rebuild/chroma
       DATA_DIR: /app/data/mori-rebuild
@@ -24,12 +29,12 @@ services:
     mem_limit: 1g
     cpus: 1.0
     volumes:
-      - ./data:/app/data            # 호스트 폴더 ↔ 컨테이너 폴더. 인덱스·히스토리·usage 로그 보존
+      - ${DATA_HOST_DIR:-./data}:/app/data            # 호스트 폴더 ↔ 컨테이너 폴더. 인덱스·히스토리·usage 로그 보존
     ports:
       # "호스트IP:호스트포트:컨테이너포트"
       # 127.0.0.1 로 묶으면 서버 자기 자신만 접근 가능 (인터넷에서 8000번으로 못 들어옴).
       # 외부에 열 때는 이 줄을 바꾸는 대신 Nginx(80/443)를 앞에 두는 게 정석
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${API_PORT:-8000}:8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 30s
@@ -39,9 +44,9 @@ services:
     restart: unless-stopped
 
   bot:
-    image: policy-bot:latest        # api가 빌드한 같은 이미지 재사용
+    image: policy-bot:${IMAGE_TAG:-latest}        # api가 빌드한 같은 이미지 재사용
     command: ["python", "-m", "bot"]
-    env_file: .env
+    env_file: ${ENV_FILE:-.env}
     environment:
       # 컨테이너끼리는 compose 네트워크 안에서 '서비스 이름'이 곧 호스트명(내부 DNS)
       # localhost 는 '봇 컨테이너 자기 자신'이라 여기선 쓰면 안 됨
@@ -53,7 +58,7 @@ services:
     mem_limit: 512m
     cpus: 0.5
     volumes:
-      - ./data:/app/data
+      - ${DATA_HOST_DIR:-./data}:/app/data
     # ports 없음: 봇은 디스코드 서버로 '나가는' 연결(WebSocket)만 쓰므로 들어오는 포트가 필요 없다
     depends_on:
       api:

@@ -20,9 +20,17 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=os.environ.get("ENV_FILE", ".env") or None, extra="ignore",
                                       str_strip_whitespace=True)
 
+    # --- 실행 환경 (test | prod) ---
+    # 같은 코드를 env 파일만 바꿔 띄운다: test = 개인 노션 사본 + 테스트 디스코드 서버, prod = 팀 노션 + 팀 서버.
+    # 시작 알림에 표시되고, prod는 아래 안전장치(워크스페이스·서버 지정)를 필수로 본다.
+    app_env: str = "test"
+    # 노션 토큰이 속한 워크스페이스 이름. 지정하면 노션 클라이언트를 처음 만들 때 확인하고, 다르면 노션을 쓰지 않는다.
+    # test 설정에 팀 토큰이 섞여 팀 노션에 쓰는 사고를 막는다 (app/notion/client.py)
+    notion_expected_workspace: str = ""
+
     # --- 디스코드 봇 ---
     discord_token: str = ""
-    # 지정하면 해당 서버에만 슬래시 커맨드를 즉시 등록 (개발용). 비우면 전역 등록(반영까지 시간 걸림)
+    # 지정하면 해당 서버에만 슬래시 커맨드를 즉시 등록하고, 다른 서버의 멘션은 무시한다. 비우면 전역 등록(반영까지 시간 걸림)
     guild_id: str = ""
     # 봇 → API 서버 주소
     policy_api_url: str = "http://localhost:8000"
@@ -176,6 +184,13 @@ class Settings(BaseSettings):
             out.append(f"LOG_FORMAT은 text|json 중 하나여야 해요 (지금: {self.log_format}).")
         if self.rag_source not in ("auto", "notion", "jsonl"):
             out.append(f"RAG_SOURCE는 auto|notion|jsonl 중 하나여야 해요 (지금: {self.rag_source}).")
+        if self.app_env not in ("test", "prod"):
+            out.append(f"APP_ENV는 test|prod 중 하나여야 해요 (지금: {self.app_env}).")
+        if self.app_env == "prod":  # 팀 데이터를 다루는 환경은 안전장치를 비워 둔 채 띄우지 않는다
+            if role == "api" and self.notion_token and not self.notion_expected_workspace:
+                out.append("APP_ENV=prod인데 NOTION_EXPECTED_WORKSPACE가 비어 있어요 (팀 워크스페이스 이름).")
+            if role == "bot" and not self.guild_id:
+                out.append("APP_ENV=prod인데 GUILD_ID가 비어 있어요 (팀 디스코드 서버 ID).")
         return out
 
     def warnings(self, role: str = "api") -> list[str]:
@@ -183,7 +198,14 @@ class Settings(BaseSettings):
         out = []
         if role == "api" and self.admin_token == "change-me":
             out.append("ADMIN_TOKEN이 기본값(change-me)이에요. 외부에 열기 전에 바꿔 주세요.")
+        if role == "api" and self.app_env == "test" and self.notion_token and not self.notion_expected_workspace:
+            out.append("NOTION_EXPECTED_WORKSPACE가 비어 있어 노션 워크스페이스 확인을 건너뛰어요 "
+                       "(test 설정에 팀 토큰이 섞이면 팀 노션에 써요).")
         return out
+
+    def handles_guild(self, guild_id: int | None) -> bool:
+        """봇이 이 서버의 메시지를 처리하나. GUILD_ID를 지정했으면 그 서버만 (DM은 서버가 없어 처리)."""
+        return not self.guild_id or guild_id is None or str(guild_id) == self.guild_id
 
     def resolved_source(self) -> str:
         if self.rag_source != "auto":

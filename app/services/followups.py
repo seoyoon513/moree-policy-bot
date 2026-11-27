@@ -33,6 +33,9 @@ def classify_failure(e: Exception) -> tuple[str, bool]:
         return f"{status} {getattr(e, 'code', '')}: {e}"[:500], status not in _NO_RETRY_STATUS
     if isinstance(e, RequestTimeoutError):
         return f"timeout: {e}"[:500], True
+    from app.notion.client import WrongNotionWorkspace
+    if isinstance(e, WrongNotionWorkspace):  # env 파일 문제라 사람이 고쳐야 한다 → 고친 뒤 scripts.outbox retry
+        return f"{type(e).__name__}: {e}"[:500], False
     return f"{type(e).__name__}: {e}"[:500], True
 
 

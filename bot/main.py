@@ -53,9 +53,17 @@ class PolicyBot(discord.Client):
         # on_ready는 재연결 때마다 다시 불린다 → 시작 알림은 프로세스당 한 번
         if not getattr(self, "_announced", False):
             self._announced = True
-            await asyncio.to_thread(alerts.notify, get_settings(), startup_message(socket.gethostname()))
+            s = get_settings()
+            text = startup_message(socket.gethostname(), s.app_env)
+            others = foreign_guilds([g.id for g in self.guilds], s)
+            if others:  # test 봇이 팀 서버에 초대됐거나, test 설정에 팀 봇 토큰이 들어간 경우
+                log.warning("GUILD_ID(%s) 밖의 서버에도 들어가 있어요: %s — 그 서버 메시지는 무시합니다", s.guild_id, others)
+                text += f"\n⚠️ GUILD_ID 밖의 서버 {len(others)}곳에도 들어가 있어요 (메시지는 무시). env 파일을 확인해 주세요."
+            await asyncio.to_thread(alerts.notify, s, text)
 
     async def on_message(self, message: discord.Message):
+        if not get_settings().handles_guild(message.guild.id if message.guild else None):
+            return  # test/prod 봇이 서로의 서버에서 답하지 않게
         if self.user and is_addressed(message, self.user):
             new_request_id("m-")  # 멘션 질문 하나 = 요청 하나. API 호출까지 같은 ID로 로그를 묶는다
             log.info("멘션 질문 (message=%s, channel=%s)", message.id, message.channel.id)
@@ -66,9 +74,16 @@ class PolicyBot(discord.Client):
                 await message.reply("처리 중 오류가 났어요. 잠시 후 다시 물어봐 주세요.", mention_author=False)
 
 
-def startup_message(host: str) -> str:
-    """운영 채널에 남기는 시작 알림. 호스트 이름을 넣어 같은 토큰으로 두 곳에서 띄운 걸 바로 알아챈다."""
-    return f"🟢 정책 봇 시작 — 호스트 `{host}`. 다른 호스트의 시작 알림이 같이 보이면 봇이 두 개 떠 있는 거예요."
+def startup_message(host: str, env: str = "test") -> str:
+    """운영 채널에 남기는 시작 알림. 호스트 이름을 넣어 같은 토큰으로 두 곳에서 띄운 걸 바로 알아채고,
+    환경 이름을 넣어 test 봇과 prod 봇의 알림을 구분한다."""
+    return (f"🟢 정책 봇 시작 [{env}] — 호스트 `{host}`. "
+            "다른 호스트의 시작 알림이 같이 보이면 봇이 두 개 떠 있는 거예요.")
+
+
+def foreign_guilds(guild_ids: list[int], s) -> list[int]:
+    """GUILD_ID를 지정했을 때 그 밖에 들어가 있는 서버들."""
+    return [g for g in guild_ids if not s.handles_guild(g)]
 
 
 client = PolicyBot()

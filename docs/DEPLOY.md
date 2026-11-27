@@ -20,6 +20,31 @@ curl localhost:8000/health
 docker compose down
 ```
 
+## 0-1. test / prod 환경 분리
+
+같은 코드를 env 파일만 바꿔 띄운다. 기능 브랜치는 test에서 확인한 뒤 머지하고, 서버는 prod로 띄운다.
+
+| | test | prod |
+|---|---|---|
+| 비밀값·ID 파일 | `.env.test` (팀원과 공유 가능한 test 키) | `.env.prod` (서버에만) |
+| 노션 | 개인 워크스페이스의 DB·정책서 사본 | 팀 워크스페이스 |
+| 디스코드 | **테스트용 봇 앱** + 테스트 서버 | 팀 봇 앱 + 팀 서버 |
+| compose 변수 | `compose/test.env` (프로젝트 `policy-bot-test`, `./data-test`, 8001, 이미지 `:test`) | `compose/prod.env` (`policy-bot`, `./data`, 8000, `:latest`) |
+
+```bash
+cp .env.example .env.test        # 값 채우기: APP_ENV=test, NOTION_EXPECTED_WORKSPACE=<개인 워크스페이스 이름>, 테스트 서버 GUILD_ID …
+docker compose --env-file compose/test.env up -d --build
+docker compose --env-file compose/test.env logs -f bot
+# 로컬 실행: ENV_FILE=.env.test uvicorn app.api.main:app --port 8001  /  ENV_FILE=.env.test python -m bot
+```
+
+안전장치 (잘못된 env 파일로 띄웠을 때)
+- **노션**: `NOTION_EXPECTED_WORKSPACE`를 넣으면 노션 클라이언트를 만들 때마다 토큰의 워크스페이스 이름을 확인하고, 다르면 노션을 쓰지 않는다. API 시작 시 미리 확인해 운영 알림을 보낸다. 실패한 후속 작업은 재시도 없이 포기(dead) + 알림 → env를 고치고 `python -m scripts.outbox retry`.
+- **디스코드**: `GUILD_ID` 밖의 서버 멘션은 무시하고, 그런 서버에 들어가 있으면 시작 알림에 경고. 시작 알림에 `[test]`/`[prod]`가 붙는다.
+- **prod 필수값**: `APP_ENV=prod`인데 `NOTION_EXPECTED_WORKSPACE`(API)나 `GUILD_ID`(봇)가 비어 있으면 시작 로그에 설정 문제로 남긴다.
+- test와 prod는 **디스코드 봇 앱(토큰)부터 따로** 만든다. 같은 토큰으로 두 곳에서 띄우면 둘 다 접속해 멘션에 두 번 답하고, 슬래시 커맨드 등록이 서로 덮인다.
+- `.env.*`(예시 제외)와 `data-test/`는 git·Docker 이미지에서 모두 제외된다.
+
 ## 1. VM 만들기
 - AWS EC2 / Lightsail, GCP, Oracle Cloud 무료 티어 등 아무거나. Ubuntu 24.04, 메모리 **2GB 이상**(chromadb + 빌드).
 - 보안 그룹(방화벽) 인바운드: `22/tcp` 내 IP만. 8000은 열지 않는다.

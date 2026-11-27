@@ -21,6 +21,21 @@ from app.rag.store import VectorStore
 log = logging.getLogger("policy-api")
 
 
+def check_notion_workspace(s: Settings) -> None:
+    """시작할 때 노션 워크스페이스를 미리 확인한다. 틀리면 운영 알림 — API는 띄워 두고 노션 쓰기만 막힌다
+    (클라이언트를 만들 때마다 app.notion.client.check_workspace가 다시 막는다). 성공하면 결과가 캐시돼
+    요청 처리 중에는 다시 묻지 않는다."""
+    from app.notion.client import WrongNotionWorkspace, check_workspace
+    try:
+        check_workspace(s.notion_token, s)
+        log.info("노션 워크스페이스 확인: '%s' [%s]", s.notion_expected_workspace, s.app_env)
+    except WrongNotionWorkspace as e:
+        log.error("설정 문제: %s", e)
+        ops.notify(s, f"⚠️ [{s.app_env}] {e}")
+    except Exception:  # noqa: BLE001 — 노션 장애 등. 처음 쓸 때 다시 확인한다
+        log.warning("노션 워크스페이스를 확인하지 못했어요 (처음 쓸 때 다시 확인)", exc_info=True)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     # uvicorn이 자기 로거를 설정한 뒤라 여기서 단다. 전에는 핸들러가 없어 policy-api의 INFO 로그가 버려졌다
@@ -31,6 +46,8 @@ async def lifespan(_app: FastAPI):
         log.error("설정 문제: %s", p)
     for w in s.warnings():
         log.warning("설정 확인: %s", w)
+    if s.notion_token and s.notion_expected_workspace:
+        await asyncio.to_thread(check_notion_workspace, s)  # 동기 HTTP라 이벤트 루프 밖에서
     task = None
     if s.background_worker_enabled:
         # 후속 작업 재시도 + 주기 동기화 (A-5c). 처리기는 이 프로세스 하나 — uvicorn worker 1개 전제

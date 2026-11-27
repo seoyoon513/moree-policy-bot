@@ -1,8 +1,11 @@
-# 비밀값 — 절대 커밋 금지
+# 비밀값 — 절대 커밋 금지 (.env.test · .env.prod 등 환경별 파일 포함, 예시만 커밋)
 .env
+.env.*
+!.env.example
 
-# 저장된 정책 데이터 (팀 내부 정보)
+# 저장된 정책 데이터 (팀 내부 정보). data-test/ = test 환경 데이터
 data/
+data-test/
 
 # Python
 .venv/
