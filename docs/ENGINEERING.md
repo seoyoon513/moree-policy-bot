@@ -2,7 +2,7 @@
 
 > 디스코드 스레드에 흩어진 제품 정책 결정을 정리해 노션에 쌓고, 쌓인 결정을 근거로 질문에 답하는 봇.
 > 작은 팀용 도구지만, 데이터가 여러 곳(디스코드·노션·로컬 파일·벡터 DB)에 걸쳐 있어서 **"어디가 원본이고, 실패하면 무엇이 남는가"**를 처음부터 정해 두고 만들었다.
-> 설계 결정의 배경은 [`DIRECTION.md`](DIRECTION.md), 점검과 개선 과정은 [`ARCHITECTURE_REVIEW.md`](ARCHITECTURE_REVIEW.md), 진행 기록은 [`EXPERIMENTS.md`](EXPERIMENTS.md).
+> 설계 결정의 배경은 [`DIRECTION.md`](DIRECTION.md), 점검과 개선 과정은 [`ARCHITECTURE_REVIEW.md`](ARCHITECTURE_REVIEW.md), 구조를 왜 이렇게 나눴는지는 [`STRUCTURE.md`](STRUCTURE.md), 진행 기록은 [`EXPERIMENTS.md`](EXPERIMENTS.md).
 > (이 문서의 예시는 모두 가짜 데이터다.)
 
 ---
