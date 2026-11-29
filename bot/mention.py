@@ -171,19 +171,6 @@ async def collect_context(message: discord.Message, bot_user: discord.abc.User) 
     return format_context(recent, replied, reply_target)
 
 
-def user_headers(message: discord.Message) -> dict:
-    """API로 보내는 사용자 정보. ID는 일일 제한, 역할·채널은 코드 질문 권한 확인용 (API가 다시 판단한다).
-    헤더는 ASCII만 가능해서 이름 대신 ID. 스레드면 부모 채널 ID를 보낸다 (개발 채널 안의 스레드도 허용)."""
-    roles = getattr(message.author, "roles", None) or []
-    channel = getattr(message.channel, "parent", None) or message.channel
-    headers = {"X-User-Id": str(message.author.id)}
-    if roles:
-        headers["X-User-Roles"] = ",".join(str(r.id) for r in roles)
-    if getattr(channel, "id", None):
-        headers["X-Channel-Id"] = str(channel.id)
-    return headers
-
-
 def format_answer(question: str, data: dict) -> str:
     sources = "\n".join(
         f"[{i}] [{s['title']}]({s['url']})" if s.get("url") else f"[{i}] {s['title']}"
@@ -215,7 +202,9 @@ async def handle_mention(message: discord.Message, bot_user: discord.abc.User) -
         context = await collect_context(message, bot_user)
         payload = {"question": question[:500], **({"context": context} if context else {})}
         # 사용자별 일일 제한을 위해 Discord 사용자 ID를 함께 보낸다 (헤더는 ASCII만 가능해서 이름 대신 ID)
-        code, data = await call_api("POST", "/policies/answers", json=payload, headers=user_headers(message))
+        # 사용자 ID: 일일 제한·코드 질문 권한(개발자 ID 목록)에 쓴다 (헤더는 ASCII만 가능해서 이름 대신 ID)
+        code, data = await call_api("POST", "/policies/answers", json=payload,
+                                    headers={"X-User-Id": str(message.author.id)})
     if code == 429:
         await message.reply(f"⏸️ {data.get('detail')}", mention_author=False)
         return

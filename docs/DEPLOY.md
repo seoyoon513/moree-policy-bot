@@ -118,8 +118,9 @@ ssh -i ~/keys/policy-bot.pem -L 8000:127.0.0.1:8000 ubuntu@<공개IP>
 2. 갱신은 서버 cron으로: `*/30 * * * * git -C /srv/app-repo pull --ff-only --quiet`
    (Docker 밖에서 API를 돌리면 대신 `CODE_PULL_MINUTES`로 처리기가 pull)
 3. `docker-compose.yml`의 api 서비스에 읽기 전용으로 마운트: `- /srv/app-repo:/srv/code:ro`, env에 `CODE_REPO_PATH=/srv/code`
-4. env: `ROUTE_ENABLED=true`(질문 분류가 code로 나눠야 동작), `CODE_ENABLED=true`, `CODE_ROLE_IDS`(개발자 역할), `CODE_CHANNEL_IDS`(개발 채널), `API_KEY`
-   - 역할·채널은 봇이 헤더로 보내고 API가 다시 확인한다. 그래서 API_KEY 없이 API를 열어 두면 안 된다 (시작 점검이 막음)
+4. env: `ROUTE_ENABLED=true`(질문 분류가 code로 나눠야 동작), `CODE_ENABLED=true`, `CODE_USER_IDS`(개발자 디스코드 ID, 쉼표), `API_KEY`
+   - 개발자 ID는 봇이 헤더로 보내고 API가 목록과 대조한다. 그래서 API_KEY 없이 API를 열어 두면 안 된다 (시작 점검이 막음)
+   - 채널은 가리지 않는다. 답은 질문한 채널에 그대로 올라가므로 그 채널의 다른 사람(비개발자 포함)도 코드 일부를 보게 된다
    - `local.properties`·keystore·`google-services.json`·`.env` 등은 도구가 읽지 않는다 (`app/code_qa.py` BLOCKED)
 5. 비용: 질문 1개에 도구 호출 여러 번 (실측 5단계, 입력 4.4만 토큰, $0.16, 15초) → `CODE_DAILY_LIMIT`로 사용자별 제한
 

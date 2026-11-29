@@ -23,20 +23,18 @@ log = logging.getLogger("policy-api")
 router = APIRouter(prefix="/policies", tags=["policies"], dependencies=[Depends(require_api_key)])
 
 
-def code_denied(s: Settings, user: str | None, roles: str | None, channel: str | None) -> str | None:
-    """코드 질문을 막아야 하면 사용자에게 보여 줄 이유. 봇이 보낸 역할·채널을 API가 다시 확인한다
-    (API 키로 봇만 부를 수 있다는 전제 — CODE_ENABLED면 시작 점검이 API_KEY를 요구한다)."""
-    if not channel or channel not in s.code_channels():
-        return "코드 질문은 개발 채널에서만 답해요 (비개발자에게 코드가 보이지 않게)."
-    if not s.code_roles() & set((roles or "").split(",")):
-        return "코드 질문은 개발자 역할이 있는 분만 쓸 수 있어요."
-    if user and s.code_daily_limit and limits.code_answers_today(user) >= s.code_daily_limit:
+def code_denied(s: Settings, user: str | None) -> str | None:
+    """코드 질문을 막아야 하면 사용자에게 보여 줄 이유. 개발자 디스코드 ID 목록(CODE_USER_IDS)으로만 구분한다.
+    ID는 봇이 헤더로 보내므로 API 키로 봇만 부를 수 있어야 한다 (CODE_ENABLED면 시작 점검이 API_KEY를 요구)."""
+    if not user or user not in s.code_users():
+        return "코드 질문은 등록된 개발자만 쓸 수 있어요."
+    if s.code_daily_limit and limits.code_answers_today(user) >= s.code_daily_limit:
         return f"오늘 코드 질문 한도({s.code_daily_limit}회)를 다 썼어요."
     return None
 
 
-def _code_answer(body: AnswerRequest, code_qa, s: Settings, quota: dict, user, roles, channel) -> AnswerResponse:
-    denied = code_denied(s, user, roles, channel)
+def _code_answer(body: AnswerRequest, code_qa, s: Settings, quota: dict, user) -> AnswerResponse:
+    denied = code_denied(s, user)
     if denied:
         return AnswerResponse(route="code", quota=QuotaInfo(**quota), question=body.question, answer=denied, sources=[])
     try:
@@ -124,8 +122,6 @@ def answer_policy_question(
     question_router=Depends(get_question_router),
     discussion_retriever: Retriever | None = Depends(get_discussion_retriever),
     code_qa=Depends(get_code_qa),
-    x_user_roles: str | None = Header(default=None, description="디스코드 역할 ID들 (쉼표). 코드 질문 권한 확인용"),
-    x_channel_id: str | None = Header(default=None, description="질문한 채널 ID (스레드면 부모 채널)"),
 ):
     # 검색(리랭크)도 돈이 들므로 제한 확인을 가장 먼저 한다
     try:
@@ -139,7 +135,7 @@ def answer_policy_question(
         log.info("질문 분류: %s%s", routed.route, " (실패 → policy)" if routed.fallback else "",
                  extra={"route": routed.route})
         if routed.route == "code" and code_qa is not None:
-            return _code_answer(body, code_qa, s, quota, x_user_id, x_user_roles, x_channel_id)
+            return _code_answer(body, code_qa, s, quota, x_user_id)
         if routed.route != "policy":
             u = routed.usage
             return AnswerResponse(

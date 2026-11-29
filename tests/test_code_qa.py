@@ -9,7 +9,6 @@ from app.api.main import app
 from app.api.routers.policies import code_denied
 from app.code_qa import CodeQA, CodeRepo
 from app.rag.question_router import QuestionRouter
-from bot.mention import user_headers
 from shared.config import Settings
 
 
@@ -96,16 +95,17 @@ def test_blocked_paths_come_back_as_tool_errors_not_exceptions(repo):
     assert out.files == [] and msgs.calls[1]["messages"][-1]["content"][0]["content"].startswith("오류:")
 
 
-# --- 권한 (API가 다시 확인) ---
+# --- 권한: 개발자 디스코드 ID 목록으로만 (채널 무관) ---
 def _s(**kw):
-    return Settings(_env_file=None, code_role_ids="77", code_channel_ids="500", code_daily_limit=0, **kw)
+    return Settings(_env_file=None, code_user_ids="11,22", **({"code_daily_limit": 0} | kw))
 
 
-def test_code_access_needs_dev_channel_and_role():
-    assert "개발 채널" in code_denied(_s(), "u", "77", "600")
-    assert "개발 채널" in code_denied(_s(), "u", "77", None)
-    assert "개발자 역할" in code_denied(_s(), "u", "1,2", "500")
-    assert code_denied(_s(), "u", "1,77", "500") is None
+def test_code_access_by_developer_id_only(monkeypatch):
+    assert code_denied(_s(), "11") is None and code_denied(_s(), "22") is None
+    assert "개발자만" in code_denied(_s(), "33") and "개발자만" in code_denied(_s(), None)
+    from app import limits
+    monkeypatch.setattr(limits, "code_answers_today", lambda user: 2)
+    assert "한도(2회)" in code_denied(_s(code_daily_limit=2), "11")
 
 
 class _Router(QuestionRouter):
@@ -132,28 +132,18 @@ def test_answers_endpoint_routes_code_questions_with_permission():
     app.dependency_overrides[deps.get_discussion_retriever] = lambda: None
     try:
         c = TestClient(app)
-        ok = c.post("/policies/answers", json={"question": "스킵 지연 상수 어디?"},
-                    headers={"X-User-Roles": "77", "X-Channel-Id": "500"}).json()
+        ok = c.post("/policies/answers", json={"question": "스킵 지연 상수 어디?"}, headers={"X-User-Id": "11"}).json()
         assert ok["route"] == "code" and ok["answer"].startswith("3초")
         assert ok["sources"][0]["url"] == "https://github.com/o/r/blob/main/app/SkipButton.kt"
-        no = c.post("/policies/answers", json={"question": "스킵 지연 상수 어디?"},
-                    headers={"X-User-Roles": "77", "X-Channel-Id": "999"}).json()
-        assert no["route"] == "code" and "개발 채널" in no["answer"] and no["sources"] == []
+        no = c.post("/policies/answers", json={"question": "스킵 지연 상수 어디?"}, headers={"X-User-Id": "33"}).json()
+        assert no["route"] == "code" and "개발자만" in no["answer"] and no["sources"] == []
     finally:
         app.dependency_overrides.clear()
 
 
 def test_code_enabled_requires_repo_key_and_scopes(tmp_path):
     problems = " ".join(Settings(_env_file=None, code_enabled=True, anthropic_api_key="k").problems("api"))
-    assert "CODE_REPO_PATH" in problems and "API_KEY" in problems and "CODE_ROLE_IDS" in problems
+    assert "CODE_REPO_PATH" in problems and "API_KEY" in problems and "CODE_USER_IDS" in problems
     ok = Settings(_env_file=None, code_enabled=True, anthropic_api_key="k", api_key="x", code_repo_path=str(tmp_path),
-                  code_role_ids="1", code_channel_ids="2")
+                  code_user_ids="11")
     assert not [p for p in ok.problems("api") if "CODE" in p]
-
-
-# --- 봇 헤더 ---
-def test_bot_sends_roles_and_parent_channel():
-    thread_msg = NS(author=NS(id=1, roles=[NS(id=10), NS(id=77)]), channel=NS(id=9, parent=NS(id=500)))
-    assert user_headers(thread_msg) == {"X-User-Id": "1", "X-User-Roles": "10,77", "X-Channel-Id": "500"}
-    dm_like = NS(author=NS(id=1), channel=NS(id=9, parent=None))
-    assert user_headers(dm_like) == {"X-User-Id": "1", "X-Channel-Id": "9"}

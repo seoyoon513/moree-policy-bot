@@ -119,8 +119,7 @@ class Settings(BaseSettings):
     code_enabled: bool = False
     code_repo_path: str = ""          # clone 위치 (예: /srv/app-repo)
     code_repo_url: str = ""           # 근거 링크용 (예: https://github.com/<org>/<repo>/blob/main)
-    code_role_ids: str = ""           # 쓸 수 있는 디스코드 역할 ID (쉼표) — 개발자 역할
-    code_channel_ids: str = ""        # 답하는 채널 ID (쉼표, 스레드는 부모 채널) — 비개발자가 코드를 보지 않게
+    code_user_ids: str = ""           # 쓸 수 있는 개발자의 디스코드 사용자 ID (쉼표)
     code_model: str = ""              # 비우면 CLAUDE_MODEL
     code_max_steps: int = 8           # 도구 호출 반복 상한
     code_max_input_tokens: int = 80000
@@ -184,11 +183,8 @@ class Settings(BaseSettings):
     def pm_user_id_list(self) -> list[str]:
         return _csv(self.notion_pm_user_ids)
 
-    def code_roles(self) -> set[str]:
-        return set(_csv(self.code_role_ids))
-
-    def code_channels(self) -> set[str]:
-        return set(_csv(self.code_channel_ids))
+    def code_users(self) -> set[str]:
+        return set(_csv(self.code_user_ids))
 
     def discussion_channels(self) -> set[int]:
         return {int(x) for x in _csv(self.discussion_channel_ids) if x.isdigit()}
@@ -229,9 +225,9 @@ class Settings(BaseSettings):
             if not self.code_repo_path or not os.path.isdir(self.code_repo_path):
                 out.append(f"CODE_ENABLED인데 CODE_REPO_PATH({self.code_repo_path or '비어 있음'})가 없어요.")
             if not self.api_key:
-                out.append("CODE_ENABLED면 API_KEY가 필요해요 (봇이 보낸 역할·채널 헤더를 믿으려면 봇만 호출할 수 있어야 함).")
-            if not (self.code_role_ids and self.code_channel_ids):
-                out.append("CODE_ENABLED면 CODE_ROLE_IDS·CODE_CHANNEL_IDS를 지정해야 해요 (비개발자가 코드를 보지 않게).")
+                out.append("CODE_ENABLED면 API_KEY가 필요해요 (봇이 보낸 사용자 ID를 믿으려면 봇만 호출할 수 있어야 함).")
+            if not self.code_user_ids:
+                out.append("CODE_ENABLED면 CODE_USER_IDS(개발자 디스코드 ID)를 지정해야 해요.")
         if self.app_env not in ("test", "prod"):
             out.append(f"APP_ENV는 test|prod 중 하나여야 해요 (지금: {self.app_env}).")
         if self.app_env == "prod":  # 팀 데이터를 다루는 환경은 안전장치를 비워 둔 채 띄우지 않는다
