@@ -113,16 +113,21 @@ ssh -i ~/keys/policy-bot.pem -L 8000:127.0.0.1:8000 ubuntu@<공개IP>
 ```
 
 ## 8. 개발자용 코드 질문 (선택)
-봇이 앱 레포를 읽어 "이 상수 어디 있어?" 같은 질문에 답하게 하려면 (EXPERIMENTS 7):
-1. 서버에 **읽기 전용 deploy key**로 앱 레포를 clone (GitHub → 레포 Settings → Deploy keys, Allow write 끔)
-2. 갱신은 서버 cron으로: `*/30 * * * * git -C /srv/app-repo pull --ff-only --quiet`
-   (Docker 밖에서 API를 돌리면 대신 `CODE_PULL_MINUTES`로 처리기가 pull)
-3. `docker-compose.yml`의 api 서비스에 읽기 전용으로 마운트: `- /srv/app-repo:/srv/code:ro`, env에 `CODE_REPO_PATH=/srv/code`
-4. env: `ROUTE_ENABLED=true`(질문 분류가 code로 나눠야 동작), `CODE_ENABLED=true`, `CODE_USER_IDS`(개발자 디스코드 ID, 쉼표), `API_KEY`
-   - 개발자 ID는 봇이 헤더로 보내고 API가 목록과 대조한다. 그래서 API_KEY 없이 API를 열어 두면 안 된다 (시작 점검이 막음)
-   - 채널은 가리지 않는다. 답은 질문한 채널에 그대로 올라가므로 그 채널의 다른 사람(비개발자 포함)도 코드 일부를 보게 된다
-   - `local.properties`·keystore·`google-services.json`·`.env` 등은 도구가 읽지 않는다 (`app/code_qa.py` BLOCKED)
-5. 비용: 질문 1개에 도구 호출 여러 번 (실측 5단계, 입력 4.4만 토큰, $0.16, 15초) → `CODE_DAILY_LIMIT`로 사용자별 제한
+봇이 앱 레포를 읽어 "이 상수 어디 있어?", "release/1.4.0에서는 어때?" 같은 질문에 답하게 하려면 (EXPERIMENTS 7):
+1. 서버에서 **읽기 전용 deploy key** 만들기: `ssh-keygen -t ed25519 -f ~/policy-bot/secrets/code_deploy_key -N ""`
+   → GitHub 앱 레포 Settings → Deploy keys에 `.pub` 등록 (**Allow write access 끔**)
+2. compose api 서비스에 키를 읽기 전용으로 마운트: `- ./secrets/code_deploy_key:/app/secrets/code_deploy_key:ro`
+   (키 파일 권한 600, 컨테이너 사용자 uid 1000이 읽을 수 있게)
+3. env:
+   - `ROUTE_ENABLED=true` (질문 분류가 code로 나눠야 동작), `CODE_ENABLED=true`, `API_KEY`
+   - `CODE_GIT_URL=git@github.com:<org>/<repo>.git`, `CODE_GIT_SSH_KEY=/app/secrets/code_deploy_key`
+   - `CODE_USER_IDS` (개발자 디스코드 ID, 쉼표), 필요하면 `CODE_BRANCH`(기본: 원격 기본 브랜치), `CODE_REPO_URL`(근거 링크)
+4. API가 처음에 `git clone --mirror`로 `<DATA_DIR>/code-repo.git`에 받고, `CODE_SYNC_MINUTES`(30)마다 모든 브랜치를
+   `fetch --prune` 한다. 체크아웃은 하지 않고 `git grep`/`git show`로 브랜치를 골라 읽는다
+- 개발자 ID는 봇이 헤더로 보내고 API가 목록과 대조한다. 그래서 API_KEY 없이 API를 열어 두면 안 된다 (시작 점검이 막음)
+- 채널은 가리지 않는다. 답은 질문한 채널에 그대로 올라가므로 그 채널의 다른 사람(비개발자 포함)도 코드 일부를 보게 된다
+- `local.properties`·keystore·`google-services.json`·`.env`·빌드 산출물은 도구가 목록·검색·읽기 모두 하지 않는다 (`app/code_qa.py`)
+- 비용: 질문 1개에 도구 호출 여러 번 (실측 4단계, 입력 1.2만 토큰, $0.06, 11초) → `CODE_DAILY_LIMIT`로 사용자별 제한
 
 ## 트러블슈팅
 | 증상 | 확인 |

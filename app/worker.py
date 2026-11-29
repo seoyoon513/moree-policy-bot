@@ -32,7 +32,7 @@ class Worker:
         self.s = settings
         self.request_sync = request_sync
         self.discussions = discussions
-        self.last_pull = 0.0  # 코드 레포 git pull (EXPERIMENTS 7). 시작 직후 한 번
+        self.last_pull = 0.0  # 코드 레포 동기화 (EXPERIMENTS 7). 시작 직후 한 번
         self.last_sync = time.monotonic()  # 시작 직후엔 동기화하지 않는다 (재시작마다 전체 스캔 방지)
         self._sync_task: asyncio.Task | None = None
 
@@ -58,15 +58,15 @@ class Worker:
         if not out["synced"] and minutes and now - self.last_sync >= minutes * 60:
             self._sync_in_background(f"주기 동기화 ({minutes}분)")
             out["synced"] = True
-        if self.s.code_enabled and self.s.code_pull_minutes and self.s.code_repo_path and \
-                (not self.last_pull or now - self.last_pull >= self.s.code_pull_minutes * 60):
+        sync_every = self.s.code_sync_minutes * 60 or float("inf")  # 0이면 시작할 때 한 번만
+        if self.s.code_enabled and (not self.last_pull or now - self.last_pull >= sync_every):
             self.last_pull = now
-            try:
-                from app.code_qa import CodeRepo
-                result = await asyncio.to_thread(CodeRepo(self.s.code_repo_path).pull)
-                log.info("코드 레포 pull: %s", result[:200])
-            except Exception:  # noqa: BLE001 — pull 실패는 지난 코드로 계속 답하면 된다
-                log.exception("코드 레포 pull 실패")
+            try:  # 처음엔 미러 clone, 그 뒤엔 모든 브랜치 fetch --prune
+                from app.code_qa import repo_from_settings
+                result = await asyncio.to_thread(repo_from_settings(self.s).sync)
+                log.info("코드 레포 동기화: %s", result)
+            except Exception:  # noqa: BLE001 — 실패해도 지난 코드로 계속 답하면 된다
+                log.exception("코드 레포 동기화 실패")
         if self.discussions is not None:  # 새 메시지가 쌓였을 때만 (파일 수정 시각 비교)
             try:
                 out["discussions"] = await asyncio.to_thread(self.discussions.sync_if_changed) is not None

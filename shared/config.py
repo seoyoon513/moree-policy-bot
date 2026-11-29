@@ -115,16 +115,19 @@ class Settings(BaseSettings):
     discussion_k: int = 3                # 논의에서 가져올 스레드 수
 
     # --- 개발자용 코드 질문 (EXPERIMENTS 7, app/code_qa.py) ---
-    # 서버에 읽기 전용으로 clone한 앱 레포를 도구로 읽어 답한다. 질문 분류(ROUTE_ENABLED)가 code로 나눈 것만
+    # 앱 레포를 API가 직접 미러로 받아(모든 브랜치) 도구로 읽어 답한다. 질문 분류(ROUTE_ENABLED)가 code로 나눈 것만
     code_enabled: bool = False
-    code_repo_path: str = ""          # clone 위치 (예: /srv/app-repo)
-    code_repo_url: str = ""           # 근거 링크용 (예: https://github.com/<org>/<repo>/blob/main)
+    code_git_url: str = ""            # 예: git@github.com:<org>/<repo>.git (읽기 전용 deploy key) 또는 https URL
+    code_git_ssh_key: str = ""        # deploy key 개인키 파일 경로 (SSH URL일 때)
+    code_repo_path: str = ""          # 미러를 둘 곳. 비우면 <DATA_DIR>/code-repo.git
+    code_branch: str = ""             # 브랜치를 말하지 않은 질문의 기본 브랜치. 비우면 원격 기본 브랜치
+    code_repo_url: str = ""           # 근거 링크용 레포 웹 주소 (예: https://github.com/<org>/<repo>)
     code_user_ids: str = ""           # 쓸 수 있는 개발자의 디스코드 사용자 ID (쉼표)
     code_model: str = ""              # 비우면 CLAUDE_MODEL
     code_max_steps: int = 8           # 도구 호출 반복 상한
     code_max_input_tokens: int = 80000
     code_daily_limit: int = 10        # 사용자별 하루 코드 질문 수 (0 = 무제한)
-    code_pull_minutes: int = 0        # 처리기가 git pull 하는 간격 (0 = 안 함)
+    code_sync_minutes: int = 30       # 처리기가 모든 브랜치를 fetch 하는 간격 (0 = 시작할 때만)
 
     # --- 청킹 ---
     chunk_size: int = 800
@@ -183,6 +186,9 @@ class Settings(BaseSettings):
     def pm_user_id_list(self) -> list[str]:
         return _csv(self.notion_pm_user_ids)
 
+    def code_repo_dir(self) -> str:
+        return self.code_repo_path or os.path.join(self.data_dir, "code-repo.git")
+
     def code_users(self) -> set[str]:
         return set(_csv(self.code_user_ids))
 
@@ -222,8 +228,8 @@ class Settings(BaseSettings):
         if self.rag_source not in ("auto", "notion", "jsonl"):
             out.append(f"RAG_SOURCE는 auto|notion|jsonl 중 하나여야 해요 (지금: {self.rag_source}).")
         if role == "api" and self.code_enabled:
-            if not self.code_repo_path or not os.path.isdir(self.code_repo_path):
-                out.append(f"CODE_ENABLED인데 CODE_REPO_PATH({self.code_repo_path or '비어 있음'})가 없어요.")
+            if not self.code_git_url and not os.path.isdir(self.code_repo_dir()):
+                out.append(f"CODE_ENABLED인데 CODE_GIT_URL이 없고 레포({self.code_repo_dir()})도 없어요.")
             if not self.api_key:
                 out.append("CODE_ENABLED면 API_KEY가 필요해요 (봇이 보낸 사용자 ID를 믿으려면 봇만 호출할 수 있어야 함).")
             if not self.code_user_ids:

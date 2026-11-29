@@ -1,6 +1,7 @@
 """의존성 주입(DI). 라우터는 '무엇이 필요한지'만 선언하고, 생성은 여기서 한 번만.
 테스트에서는 app.dependency_overrides로 가짜 객체를 끼워 넣는다.
 """
+import os
 from functools import lru_cache
 
 from fastapi import Depends, Header, HTTPException, status
@@ -76,11 +77,11 @@ def get_discussion_retriever(embedder: Embedder = Depends(get_embedder),
 
 
 def get_code_qa(s: Settings = Depends(get_settings)):
-    """개발자용 코드 질문. 꺼져 있거나 키·레포가 없으면 None (질문은 코드 안내 문구로 끝난다)."""
-    if not (s.code_enabled and s.anthropic_api_key and s.code_repo_path):
+    """개발자용 코드 질문. 꺼져 있거나 키가 없거나 레포를 아직 못 받았으면 None (질문은 안내 문구로 끝난다)."""
+    if not (s.code_enabled and s.anthropic_api_key and os.path.isdir(s.code_repo_dir())):
         return None
-    from app.code_qa import CodeQA, CodeRepo
-    return CodeQA(CodeRepo(s.code_repo_path), s.anthropic_api_key, s.code_model or s.llm_model,
+    from app.code_qa import CodeQA, repo_from_settings
+    return CodeQA(repo_from_settings(s), s.anthropic_api_key, s.code_model or s.llm_model,
                   s.code_max_steps, s.code_max_input_tokens)
 
 

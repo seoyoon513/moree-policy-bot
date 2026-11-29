@@ -12,6 +12,10 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
+# 개발자용 코드 질문(app/code_qa.py)이 앱 레포를 git으로 받고(SSH deploy key) git grep/show로 읽는다
+RUN apt-get update && apt-get install -y --no-install-recommends git openssh-client \
+    && rm -rf /var/lib/apt/lists/*
+
 # 1) 의존성 먼저 설치 → 코드만 바뀌면 이 레이어는 캐시 재사용 (빌드가 빨라짐)
 COPY requirements.txt .
 RUN pip install -r requirements.txt

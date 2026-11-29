@@ -44,8 +44,9 @@ def _code_answer(body: AnswerRequest, code_qa, s: Settings, quota: dict, user) -
     log.info("코드 질문: 단계 %d, 파일 %d개%s", out.steps, len(out.files), f", 멈춤: {out.stopped}" if out.stopped else "",
              extra={"route": "code"})
     base = s.code_repo_url.rstrip("/")
-    sources = [PolicyHit(page_id=f, title=f, url=f"{base}/{f}" if base else "", score=1.0, snippet="", doc_type="코드")
-               for f in out.files]
+    sources = [PolicyHit(page_id=f"{b}:{f}", title=f"{f} ({b})", url=f"{base}/blob/{b}/{f}" if base else "",
+                         score=1.0, snippet="", doc_type="코드")
+               for b, f in out.files]
     u = out.usage
     return AnswerResponse(
         route="code", quota=QuotaInfo(**quota), question=body.question,
