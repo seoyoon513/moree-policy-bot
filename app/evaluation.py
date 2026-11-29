@@ -27,6 +27,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from app.jsonl import read_lines
+
 REFUSAL_MARKERS = ("확인되지 않음", "찾지 못했습니다", "찾지 못했어요", "관련 정책 문서를 찾지")
 CITATION_RE = re.compile(r"\[\d+\]")
 
@@ -51,7 +53,7 @@ class GoldenItem:
 
 def load_golden(path: str | Path) -> list[GoldenItem]:
     items = []
-    for line in Path(path).read_text(encoding="utf-8").splitlines():
+    for line in read_lines(path):
         line = line.strip()
         if line and not line.startswith("//"):
             d = json.loads(line)

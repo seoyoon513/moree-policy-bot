@@ -26,6 +26,7 @@ from pathlib import Path
 
 import discord
 
+from app.jsonl import read_lines
 from shared.config import get_settings
 from shared.domain import KST
 from app.services.summarizer import SummaryError, ThreadMessage, summarize_thread
@@ -44,7 +45,7 @@ CONCURRENCY = 3  # 동시에 요약할 스레드 수 (Claude 레이트리밋 고
 
 def parse_links(path: str) -> list[tuple[int, int]]:
     out, seen = [], set()
-    for line in Path(path).read_text(encoding="utf-8").splitlines():
+    for line in read_lines(path):
         line = line.strip()
         if not line or line.startswith("#"):
             continue

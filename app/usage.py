@@ -20,6 +20,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from app.jsonl import read_lines
 from shared.config import get_settings
 from shared.logging_setup import current_request_id
 
@@ -116,7 +117,7 @@ def load(days: int | None = None) -> list[dict]:
         return []
     since = datetime.now(timezone.utc) - timedelta(days=days) if days else None
     rows = []
-    for line in p.read_text(encoding="utf-8").splitlines():
+    for line in read_lines(p):
         try:
             r = json.loads(line)
         except json.JSONDecodeError:

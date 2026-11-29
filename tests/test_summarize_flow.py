@@ -9,7 +9,7 @@ from app.services import storage
 from app.services.prompts import SYSTEM_PROMPT
 from app.services.summarizer import ThreadMessage, extract_urls, normalize
 from bot.thread_reader import agreed_users, to_thread_messages
-from bot.views import ApprovalView, EditModal, apply_edit, build_embeds
+from bot.views import ApprovalView, EditModal, apply_edit, build_embeds, set_area
 
 T0 = datetime(2026, 6, 1, 3, 0, tzinfo=timezone.utc)  # KST 12:00
 
@@ -203,3 +203,57 @@ def test_edit_modal_prefills_current_values():
         assert [o.value for o in m.status.options if o.default] == ["논의중"]
         assert len(m.children) == 5  # 모달 최대 5칸
     asyncio.run(run())
+
+
+# --- 기능영역 (영역 = 정책서 하나) ---
+def test_prompt_lists_every_area_with_its_scope_and_tie_rules():
+    from shared.domain import AREA_GUIDE
+    for name, desc in AREA_GUIDE.items():
+        assert f"- {name}: {desc}" in SYSTEM_PROMPT
+    assert "규칙의 주인" in SYSTEM_PROMPT and "하는 곳과 모아 보는 곳" in SYSTEM_PROMPT
+
+
+def test_unknown_area_from_model_becomes_etc():
+    out = normalize({"decisions": [_decision(area="지도·탐색"), _decision(area="북마크")]}, max_index=3)
+    assert [d["area"] for d in out] == ["기타", "북마크"]
+
+
+def test_area_dropdown_follows_selected_decision_and_marks_edit():
+    async def run():
+        v = _view()
+        v.decisions[1]["area"] = "북마크"
+        assert [o.value for o in v.area.options if o.default] == ["리뷰"]
+        v.selected = 1
+        v.render()
+        assert [o.value for o in v.area.options if o.default] == ["북마크"] and v.area.placeholder == "영역: 북마크"
+        assert not set_area(v.decisions[1], "북마크") and not set_area(v.decisions[1], "없는 영역")
+        assert "edited_fields" not in v.decisions[1]
+        assert set_area(v.decisions[1], "탐험/지도·검색")
+        assert v.decisions[1]["area"] == "탐험/지도·검색" and v.decisions[1]["edited_fields"] == ["area"]
+        v.excluded ^= {1}
+        v.render()
+        assert v.area.disabled
+        assert len(v.area.options) <= 25        # 디스코드 드롭다운 최대 25개
+    asyncio.run(run())
+
+
+def test_ensure_schema_adds_missing_area_options_without_dropping_old_ones():
+    from shared.domain import AREAS
+    sent = {}
+
+    class DS:
+        async def retrieve(self, data_source_id):
+            props = {name: {} for name in notion_schema.PROPERTIES}
+            props[notion_schema.AREA] = {"select": {"options": [{"id": "o1", "name": "지도·탐색"},
+                                                                {"id": "o2", "name": "북마크"}]}}
+            return {"properties": props}
+
+        async def update(self, data_source_id, properties):
+            sent.update(properties)
+
+    repo = notion_decisions.NotionDecisionRepository(type("C", (), {"data_sources": DS()})(), "ds")
+    added = asyncio.run(repo.ensure_schema())
+    names = [o["name"] for o in sent[notion_schema.AREA]["select"]["options"]]
+    assert names[:2] == ["지도·탐색", "북마크"]                 # 옛 선택지(옛 기록이 쓰는 중)는 그대로
+    assert set(names) == {"지도·탐색"} | set(AREAS) and names.count("북마크") == 1
+    assert len(added) == 1 and added[0].startswith(notion_schema.AREA)

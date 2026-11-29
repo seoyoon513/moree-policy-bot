@@ -12,7 +12,7 @@ import discord
 
 from shared.logging_setup import current_request_id, set_request_id
 from shared.config import get_settings
-from shared.domain import STATUSES
+from shared.domain import AREAS, STATUSES
 from bot.policy_search import call_api
 from shared.domain import ThreadMessage
 
@@ -122,6 +122,15 @@ def apply_edit(d: dict, *, topic: str, status: str, decision: str, rationale: st
     if changed:
         d["edited_fields"] = sorted(set(d.get("edited_fields", [])) | set(changed))
     return changed
+
+
+def set_area(d: dict, area: str) -> bool:
+    """승인 화면 영역 드롭다운. 목록에 있는 영역으로 바뀌면 edited_fields에 area를 남긴다."""
+    if area not in AREAS or d.get("area") == area:
+        return False
+    d["area"] = area
+    d["edited_fields"] = sorted(set(d.get("edited_fields", [])) | {"area"})
+    return True
 
 
 class EditModal(discord.ui.Modal):
@@ -237,6 +246,10 @@ class ApprovalView(discord.ui.View):
             for i, d in enumerate(self.decisions[:MAX_EDITABLE])
         ]
         excluded = self.selected in self.excluded
+        current_area = (self.decisions[self.selected] if self.decisions else {}).get("area")
+        self.area.options = [discord.SelectOption(label=a, value=a, default=a == current_area) for a in AREAS]
+        self.area.placeholder = f"영역: {current_area}" if current_area else "영역 고르기"
+        self.area.disabled = excluded
         self.toggle_exclude.label = "↩️ 다시 포함" if excluded else "🚫 제외"
         self.edit.disabled = excluded
         d = self.decisions[self.selected] if self.decisions else {}
@@ -264,22 +277,29 @@ class ApprovalView(discord.ui.View):
         self.selected = int(select.values[0])
         await interaction.response.edit_message(**self.render())
 
-    @discord.ui.button(label="✏️ 수정", style=discord.ButtonStyle.primary, row=1)
+    # 수정 모달은 5칸이 다 차 있어서(디스코드 제한) 영역은 화면에서 바로 고른다. 고른 결정에 적용
+    @discord.ui.select(placeholder="영역 고르기", row=1, options=[discord.SelectOption(label="-", value="-")])
+    async def area(self, interaction: discord.Interaction, select: discord.ui.Select):
+        if set_area(self.decisions[self.selected], select.values[0]):
+            log.info("결정 %d 영역 변경: %s", self.selected + 1, select.values[0])
+        await interaction.response.edit_message(**self.render())
+
+    @discord.ui.button(label="✏️ 수정", style=discord.ButtonStyle.primary, row=2)
     async def edit(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.send_modal(EditModal(self, self.selected))
 
-    @discord.ui.button(label="🚫 제외", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="🚫 제외", style=discord.ButtonStyle.secondary, row=2)
     async def toggle_exclude(self, interaction: discord.Interaction, button: discord.ui.Button):
         self.excluded ^= {self.selected}
         await interaction.response.edit_message(**self.render())
 
-    @discord.ui.button(label="🔗 연결 해제", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="🔗 연결 해제", style=discord.ButtonStyle.secondary, row=2)
     async def toggle_link(self, interaction: discord.Interaction, button: discord.ui.Button):
         toggle_link(self.decisions[self.selected])
         set_relation_by_status(self.decisions[self.selected], self.previous)
         await interaction.response.edit_message(**self.render())
 
-    @discord.ui.button(label="승인하고 저장", style=discord.ButtonStyle.success, row=2)
+    @discord.ui.button(label="승인하고 저장", style=discord.ButtonStyle.success, row=3)
     async def approve(self, interaction: discord.Interaction, button: discord.ui.Button):
         set_request_id(self.request_id)
         to_save = self.kept_decisions()
@@ -304,7 +324,7 @@ class ApprovalView(discord.ui.View):
         log.info("승인 저장 완료 (summary=%s, 저장 %d건)", self.summary_id, len(data["saved"]),
                  extra={"record_ids": [r["id"] for r in data["saved"]], "approved_by": interaction.user.id})
 
-    @discord.ui.button(label="취소", style=discord.ButtonStyle.secondary, row=2)
+    @discord.ui.button(label="취소", style=discord.ButtonStyle.secondary, row=3)
     async def cancel(self, interaction: discord.Interaction, button: discord.ui.Button):
         self._disable_all()
         self.stop()

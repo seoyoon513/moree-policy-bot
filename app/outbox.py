@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from app.jsonl import read_lines
 from app.ledger import Ledger
 
 log = logging.getLogger("policy-outbox")
@@ -91,7 +92,7 @@ class Outbox:
         if not self.path.exists():
             return []
         out = []
-        for line in self.path.read_text(encoding="utf-8").splitlines():
+        for line in read_lines(self.path):
             try:
                 r = json.loads(line)
             except ValueError:

@@ -19,6 +19,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
+from app.jsonl import split_lines
 from app.llm import LLMClient, text_of
 from app.usage import Usage
 
@@ -146,7 +147,7 @@ class CodeRepo:
             return f"파일이 아님: {path} ({name})"
         if int(size.stdout.strip() or 0) > MAX_FILE_BYTES:
             return "파일이 너무 커요"
-        lines = self._git("show", f"{ref}:{p}").stdout.splitlines()
+        lines = split_lines(self._git("show", f"{ref}:{p}").stdout)  # git grep -n과 같은 줄 번호 (\n 기준)
         start = max(1, int(start or 1))
         end = min(len(lines), int(end) if end else start + READ_MAX_LINES - 1, start + READ_MAX_LINES - 1)
         body = "\n".join(f"{i:5} {lines[i - 1]}" for i in range(start, end + 1))
@@ -160,7 +161,7 @@ class CodeRepo:
         r = self._git(*base, "-E", "-e", query, ref, "--", *spec, *_EXCLUDES, check=False)
         if r.returncode == 128:  # 정규식이 깨지면 글자 그대로
             r = self._git(*base, "-F", "-e", query, ref, "--", *spec, *_EXCLUDES, check=False)
-        hits = [line.removeprefix(f"{ref}:")[:220] for line in r.stdout.splitlines()]
+        hits = [line.removeprefix(f"{ref}:")[:220] for line in split_lines(r.stdout)]
         hits = [h for h in hits if not _skipped(h.split(":", 1)[0]) and not blocked(h.split(":", 1)[0])]
         if not hits:
             return f"[{name}] 결과 없음"

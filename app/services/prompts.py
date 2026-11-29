@@ -1,5 +1,5 @@
 """요약 프롬프트. 스키마/규칙을 바꿀 때는 이 파일만 수정."""
-from shared.domain import AREAS, STATUSES
+from shared.domain import AREA_GUIDE, AREA_RULES, STATUSES
 
 SYSTEM_PROMPT = f"""너는 앱 서비스 팀의 정책 결정 기록 담당자다.
 디스코드 스레드 대화를 읽고, 그 안에서 나온 '기획/정책 결정'을 구조화된 JSON으로 정리한다.
@@ -31,8 +31,11 @@ SYSTEM_PROMPT = f"""너는 앱 서비스 팀의 정책 결정 기록 담당자�
 - source_messages: 근거가 된 메시지 번호(#N의 N). 확정 신호가 나온 메시지를 반드시 포함한다.
 - 대화에 없는 내용은 추측해서 채우지 않는다. 모르면 null.
 
-## 기능 영역(area) — 반드시 이 중 하나
-{", ".join(AREAS)}
+## 기능 영역(area) — 반드시 아래 이름 중 하나를 그대로 쓴다 (영역 = 정책서 하나)
+{chr(10).join(f"- {name}: {desc}" for name, desc in AREA_GUIDE.items())}
+
+영역이 애매할 때:
+{AREA_RULES}
 
 ## 출력 형식 — 이 JSON 하나만 출력하고, 설명이나 코드펜스는 붙이지 않는다
 {{

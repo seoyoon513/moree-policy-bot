@@ -21,6 +21,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from app.jsonl import split_lines
 from app.rag.models import PolicyDocument
 from shared.config import Settings
 from shared.domain import KST
@@ -86,7 +87,7 @@ class DiscussionLog:
     @staticmethod
     def _latest(text: str) -> list[dict]:
         latest: dict[str, dict] = {}
-        for raw in text.splitlines():
+        for raw in split_lines(text):
             try:
                 m = json.loads(raw)
             except ValueError:
@@ -114,7 +115,7 @@ class DiscussionLog:
             tmp = self.path.with_suffix(".jsonl.tmp")
             tmp.write_text(new, encoding="utf-8")
             os.replace(tmp, self.path)  # 중간에 죽어도 옛 파일이나 새 파일 둘 중 하나만 남는다
-        return len(old.splitlines()), len(keep)
+        return len(split_lines(old)), len(keep)
 
     def mtime(self) -> float:
         return self.path.stat().st_mtime if self.path.exists() else 0.0

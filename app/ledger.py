@@ -12,6 +12,8 @@ import logging
 import os
 from pathlib import Path
 
+from app.jsonl import read_lines
+
 log = logging.getLogger("policy-ledger")
 
 FILENAME = "history.jsonl"
@@ -28,7 +30,7 @@ class Ledger:
         if not self.path.exists():
             return []
         out = []
-        for n, line in enumerate(self.path.read_text(encoding="utf-8").splitlines(), start=1):
+        for n, line in enumerate(read_lines(self.path), start=1):
             if not line.strip():
                 continue
             try:
@@ -65,3 +67,31 @@ class Ledger:
             f.write(line)
             f.flush()
             os.fsync(f.fileno())
+
+    def rewrite(self, change) -> tuple[int, Path | None]:
+        """데이터 이전용: 모든 줄에 change(record) -> record | None을 적용해 파일을 다시 쓴다 (None이면 그대로).
+        결정 내용이 바뀌는 게 아니라 분류(기능영역 등)를 옮길 때만 쓴다 — 새 버전 줄을 추가하면 변경 이력에 가짜 버전이 생겨서.
+        원본은 history.jsonl.bak-<시각>으로 남기고, 깨진 줄은 손대지 않는다. (바뀐 줄 수, 백업 경로)."""
+        if not self.path.exists():
+            return 0, None
+        from datetime import datetime
+        out, changed = [], 0
+        for line in read_lines(self.path):
+            try:
+                r = json.loads(line)
+            except ValueError:
+                out.append(line)
+                continue
+            new = change(dict(r)) if isinstance(r, dict) and r.get("id") else None
+            if new is not None and new != r:
+                changed += 1
+                line = json.dumps(new, ensure_ascii=False)
+            out.append(line)
+        if not changed:
+            return 0, None
+        backup = self.path.with_name(f"{FILENAME}.bak-{datetime.now().strftime('%Y%m%d-%H%M%S')}")
+        backup.write_bytes(self.path.read_bytes())
+        tmp = self.path.with_suffix(".jsonl.tmp")
+        tmp.write_text("\n".join(out) + "\n", encoding="utf-8")
+        os.replace(tmp, self.path)
+        return changed, backup

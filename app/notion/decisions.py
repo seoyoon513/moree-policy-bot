@@ -202,17 +202,39 @@ class NotionDecisionRepository:
         )
         return res["results"][0] if res.get("results") else None
 
+    async def set_area(self, record_id: str, area: str) -> str:
+        """기능영역만 바꾼다 (영역 재분류). updated | same | missing. 본문·다른 속성은 건드리지 않는다."""
+        page = await self.find_page(record_id)
+        if not page:
+            return "missing"
+        current = ((page.get("properties") or {}).get(AREA) or {}).get("select") or {}
+        if current.get("name") == area:
+            return "same"
+        await self.client.pages.update(page_id=page["id"], properties={AREA: {"select": {"name": area}}})
+        return "updated"
+
     async def find_url(self, record_id: str) -> str | None:
         page = await self.find_page(record_id)
         return page.get("url") if page else None
 
     async def ensure_schema(self) -> list[str]:
-        """이미 만든 DB에 PROPERTIES 중 없는 속성을 추가하고, 추가한 이름을 돌려준다. 있는 속성은 건드리지 않는다."""
+        """이미 만든 DB에 PROPERTIES 중 없는 속성을 추가하고, 기능영역 선택지 중 없는 것을 추가한다.
+        추가한 것을 돌려준다. 있는 속성·선택지는 지우거나 바꾸지 않는다 (옛 영역의 기록이 남아 있을 수 있어서)."""
         ds = await self.client.data_sources.retrieve(data_source_id=self.data_source_id)
-        missing = {name: spec for name, spec in PROPERTIES.items() if name not in ds.get("properties", {})}
+        props = ds.get("properties", {})
+        missing = {name: spec for name, spec in PROPERTIES.items() if name not in props}
+        added = list(missing)
+        current = (props.get(AREA) or {}).get("select", {}).get("options")
+        if current is not None:
+            names = {o.get("name") for o in current}
+            new_options = [o for o in PROPERTIES[AREA]["select"]["options"] if o["name"] not in names]
+            if new_options:  # 있는 선택지를 같이 보내야 지워지지 않는다
+                keep = [{"id": o["id"], "name": o["name"]} if o.get("id") else {"name": o["name"]} for o in current]
+                missing[AREA] = {"select": {"options": keep + new_options}}
+                added.append(f"{AREA} 선택지 " + ", ".join(o["name"] for o in new_options))
         if missing:
             await self.client.data_sources.update(data_source_id=self.data_source_id, properties=missing)
-        return list(missing)
+        return added
 
 
 async def create_database(parent_page_id: str, client=None) -> dict:

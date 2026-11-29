@@ -14,12 +14,13 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
+from app.jsonl import read_lines
 from app.rag.question_router import ROUTES, QuestionRouter
 from shared.config import get_settings
 
 
 def load(path: Path) -> list[dict]:
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [json.loads(line) for line in read_lines(path) if line.strip()]
 
 
 def score(items: list[dict], predicted: list[str]) -> dict:
