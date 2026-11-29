@@ -1,7 +1,7 @@
 """정리 안 된 디스코드 논의(6) 테스트. 디스코드·임베딩·Claude 호출 없음, 대화 내용은 가짜."""
 import asyncio
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace as NS
 from unittest.mock import MagicMock
 
@@ -211,3 +211,48 @@ def test_weak_policy_answer_adds_discussions_as_extra():
         assert body["fallback"] is None and [s["page_id"] for s in body["sources"]] == ["p1"]
     finally:
         app.dependency_overrides.clear()
+
+
+# --- 파일 정리·보관 기간 ---
+NOW = datetime(2026, 11, 30, 3, tzinfo=timezone.utc)
+
+
+def test_compact_removes_deleted_originals_and_old_edits(tmp_path):
+    log = DiscussionLog(tmp_path)
+    log.upsert([_m("1", "스킵은 3초 뒤?"), _m("2", "실수로 올린 내용")])
+    log.upsert([_m("1", "스킵은 5초 뒤?")])
+    log.delete("2")
+    assert "실수로 올린 내용" in log.path.read_text()             # 추가만 하는 파일이라 원문이 남아 있다
+    assert log.compact(NOW) == (4, 1)
+    text = log.path.read_text()
+    assert "실수로 올린 내용" not in text and "3초" not in text and "5초" in text
+    assert [m["message_id"] for m in log.messages()] == ["1"]
+    mtime = log.mtime()
+    assert log.compact(NOW) is None and log.mtime() == mtime      # 바뀔 게 없으면 파일을 건드리지 않는다 (재인덱싱 안 돔)
+
+
+def test_retention_drops_old_messages_and_refuses_resends(tmp_path):
+    log = DiscussionLog(tmp_path)                                 # 무기한으로 쌓아 둔 파일
+    log.upsert([_m("old", "8월 논의", at="2026-08-01T00:00:00+00:00"), _m("new", "11월 논의")])
+    kept = DiscussionLog(tmp_path, retention_days=90)
+    assert [m["message_id"] for m in kept.messages(NOW)] == ["new"]
+    assert kept.compact(NOW) == (2, 1) and "8월 논의" not in kept.path.read_text()
+    assert kept.upsert([_m("old", "8월 논의", at="2026-08-01T00:00:00+00:00")]) == 0   # 봇 채우기로 다시 와도 안 받음
+    assert len(DiscussionLog(tmp_path).messages()) == 1           # 0 = 무기한이면 작성일로 거르지 않는다
+
+
+def test_indexer_compacts_once_a_day_and_drops_expired_threads(tmp_path):
+    s = Settings(_env_file=None, data_dir=str(tmp_path), discussion_retention_days=30)
+    store = VectorStore(None, f"test_{uuid.uuid4().hex[:8]}")
+    idx = DiscussionIndexer(s, FakeEmbedder(), store)
+    idx.log.upsert([_m("1", "스킵 버튼은 3초 뒤에", thread="t1", at="2026-11-20T10:00:00+00:00"),
+                    _m("2", "온보딩 레버는 길게", thread="t2", at="2026-11-25T10:00:00+00:00")])
+    assert idx.sync_if_changed(NOW).updated_pages == 2
+    calls = []
+    idx.log.compact = lambda now=None: calls.append(now)
+    idx.sync_if_changed(NOW)
+    assert calls == []                                            # 같은 날엔 다시 정리하지 않는다
+    del idx.log.compact
+    later = NOW + timedelta(days=21)                              # 12-21: t1(11-20)만 30일을 넘김
+    idx.sync_if_changed(later)
+    assert {h.page_id for h in Retriever(FakeEmbedder(), store).search("스킵 레버", k=5)} == {"dc-t2"}

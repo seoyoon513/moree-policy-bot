@@ -22,12 +22,12 @@ def _enabled(s: Settings) -> None:
 @router.post("/messages", status_code=status.HTTP_202_ACCEPTED, summary="디스코드 메시지 수집")
 def add_messages(body: DiscussionBatch, s: Settings = Depends(get_settings)):
     _enabled(s)
-    written = DiscussionLog(s.data_dir).upsert([m.model_dump() for m in body.messages])
+    written = DiscussionLog(s.data_dir, s.discussion_retention_days).upsert([m.model_dump() for m in body.messages])
     return {"received": len(body.messages), "written": written}
 
 
 @router.delete("/messages/{message_id}", status_code=status.HTTP_202_ACCEPTED, summary="삭제된 메시지 반영")
 def delete_message(message_id: str, s: Settings = Depends(get_settings)):
     _enabled(s)
-    DiscussionLog(s.data_dir).delete(message_id)
+    DiscussionLog(s.data_dir, s.discussion_retention_days).delete(message_id)
     return {"deleted": message_id}

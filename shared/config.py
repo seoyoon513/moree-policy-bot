@@ -109,7 +109,10 @@ class Settings(BaseSettings):
     discussion_enabled: bool = False
     # 봇: 메시지를 모을 채널 ID (쉼표 구분, 스레드·포럼 글은 부모 채널 ID). 비우면 아무것도 보내지 않는다
     discussion_channel_ids: str = ""
-    discussion_backfill_days: int = 14   # 봇 시작 시 이 기간의 지난 메시지를 한 번 채운다 (0 = 안 함)
+    discussion_backfill_days: int = 14   # 봇 시작 시 이 기간의 지난 메시지를 한 번 채운다 (0 = 안 함). 보관 기간과는 별개
+    # API: 이 기간(작성일 기준)보다 오래된 메시지는 받지 않고, 하루 한 번 파일 정리 때 지운다 (0 = 무기한).
+    # 파일 정리는 보관 기간과 상관없이 매일 돌아 디스코드에서 지운 메시지의 원문·수정 전 내용을 파일에서 없앤다
+    discussion_retention_days: int = 0
     # 정책 검색 결과가 이 리랭크 점수(0~3) 미만뿐이면 '약함'으로 보고 논의도 같이 찾는다 (3 = 질문에 직접 답하는 문서)
     discussion_weak_score: int = 3
     discussion_k: int = 3                # 논의에서 가져올 스레드 수
