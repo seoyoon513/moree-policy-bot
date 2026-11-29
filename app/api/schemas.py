@@ -52,6 +52,8 @@ class QuotaInfo(BaseModel):
 
 
 class AnswerResponse(BaseModel):
+    # 앞단 분류 결과 (policy | chitchat | summarize | code | offtopic). 분류가 꺼져 있으면 항상 policy
+    route: str = "policy"
     question: str
     answer: str
     sources: list[PolicyHit]

@@ -106,6 +106,12 @@ def test_handle_mention_calls_answer_api_with_user_and_context(ask):
     assert replies[0].startswith("**Q. 그럼 비회원은?**")
 
 
+def test_non_policy_route_replies_short_text_without_qa_format(ask):
+    resp = (200, {"route": "summarize", "answer": "`/정책정리` 명령어로 해 주세요", "sources": [], "usage": None})
+    replies, _ = ask("<@999> 이 스레드 정리해줘", response=resp)
+    assert replies == ["`/정책정리` 명령어로 해 주세요"]  # 정리(쓰기)는 하지 않고 안내만
+
+
 def test_handle_mention_without_question_shows_help(ask):
     replies, calls = ask("<@999>")
     assert calls == [] and replies == [mention.HELP_TEXT]

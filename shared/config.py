@@ -99,6 +99,11 @@ class Settings(BaseSettings):
     rerank_min_relevance: int = 2    # 0~3점 중 이 점수 이상만 남김 (전부 미만이면 거절)
     rerank_min_score: float = 0.2    # 리랭킹 시 벡터 하한선 (후보를 넓게 받기 위해 낮게)
 
+    # --- 멘션 질문 앞단 분류 (EXPERIMENTS 5, app/rag/question_router.py) ---
+    # 정책 질문만 검색·답변으로, 잡담·정리 요청·무관한 질문은 짧은 답으로. 평가(scripts.eval_route)로 확인한 뒤 켠다
+    route_enabled: bool = False
+    route_model: str = "claude-haiku-5-5"
+
     # --- 청킹 ---
     chunk_size: int = 800
     chunk_overlap: int = 100

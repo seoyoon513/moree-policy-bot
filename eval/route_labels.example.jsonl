@@ -1,0 +1,45 @@
+{"id": "p01", "text": "리뷰는 누가 쓸 수 있어?", "route": "policy"}
+{"id": "p02", "text": "북마크 폴더 몇 개까지 만들 수 있지", "route": "policy"}
+{"id": "p03", "text": "행사 종료되면 상세 화면에서 뭐 보여줘?", "route": "policy"}
+{"id": "p04", "text": "후기 사진 최대 몇 장이야", "route": "policy"}
+{"id": "p05", "text": "비로그인 상태에서 북마크 누르면 어떻게 돼?", "route": "policy"}
+{"id": "p06", "text": "그럼 비회원은?", "context": "[이전 질문] 리뷰 누가 써?\n[이전 답변] 참여 인증한 사용자만 쓸 수 있어요", "route": "policy"}
+{"id": "p07", "text": "이거 정책이랑 맞아?", "context": "A: 지도에서 칩 누르면 필터 초기화하는 걸로 갈게요\nB: 넵", "route": "policy"}
+{"id": "p08", "text": "알림 권한 거부하면 다시 물어보는 주기 있어?", "route": "policy"}
+{"id": "p09", "text": "탈퇴한 사용자 후기는 어떻게 표시해?", "route": "policy"}
+{"id": "p10", "text": "뽑기 거리 기준 25m야 75m야", "route": "policy"}
+{"id": "p11", "text": "스킵 버튼 언제 나오기로 했지", "route": "policy"}
+{"id": "p12", "text": "오프라인으로 앱 켜면 어디로 진입해?", "route": "policy"}
+{"id": "p13", "text": "닉네임 글자수 제한 몇 자?", "route": "policy"}
+{"id": "p14", "text": "1.4.0에서 인기 지역 바로가기 누르면 정렬도 바뀌어?", "route": "policy"}
+{"id": "p15", "text": "지난번에 신고 3번 누적되면 블라인드라고 했던 거 확정이야?", "route": "policy"}
+{"id": "p16", "text": "이 화면 에러 문구 뭐로 정했었지", "context": "A: 목록 불러오기 실패 화면 디자인 나왔어요", "route": "policy"}
+{"id": "p17", "text": "도감 전시 편집은 마이홈에서만 돼?", "route": "policy"}
+{"id": "p18", "text": "검색 결과 없을 때 문구", "route": "policy"}
+{"id": "p19", "text": "토스트 몇 초 떠?", "route": "policy"}
+{"id": "p20", "text": "후기 수정하면 작성일 바뀌어?", "route": "policy"}
+{"id": "p21", "text": "이거 기획에 있던 거야 아니면 새로 정한 거야?", "context": "A: 레버 화면에도 스킵 넣기로 했어요", "route": "policy"}
+{"id": "p22", "text": "정책 봇아 공개 북마크는 다른 사람이 스크랩 가능?", "route": "policy"}
+{"id": "c01", "text": "고마워 덕분에 살았다", "route": "chitchat"}
+{"id": "c02", "text": "오늘도 수고했어", "route": "chitchat"}
+{"id": "c03", "text": "너 누구야?", "route": "chitchat"}
+{"id": "c04", "text": "굿굿 최고", "route": "chitchat"}
+{"id": "c05", "text": "잘 자", "route": "chitchat"}
+{"id": "c06", "text": "ㅋㅋㅋㅋ 귀엽다", "route": "chitchat"}
+{"id": "c07", "text": "좋은 아침이에요 봇님", "route": "chitchat"}
+{"id": "c08", "text": "답변 빠르네", "route": "chitchat"}
+{"id": "s01", "text": "이 스레드 정리해줘", "route": "summarize"}
+{"id": "s02", "text": "방금 결정한 거 노션에 올려줘", "route": "summarize"}
+{"id": "s03", "text": "결정사항 기록 좀 해줄래", "route": "summarize"}
+{"id": "s04", "text": "여기까지 논의 정책으로 정리 부탁", "route": "summarize"}
+{"id": "s05", "text": "이거 DB에 저장해", "route": "summarize"}
+{"id": "d01", "text": "북마크 API 응답 필드 뭐야", "route": "code"}
+{"id": "d02", "text": "리뷰 작성 화면 컴포즈 코드 어디 있어?", "route": "code"}
+{"id": "d03", "text": "스킵 버튼 구현한 클래스 이름 알려줘", "route": "code"}
+{"id": "d04", "text": "안드로이드에서 발도장 거리 상수 어디 정의돼 있어", "route": "code"}
+{"id": "d05", "text": "알림 권한 요청하는 함수 어디서 호출해?", "route": "code"}
+{"id": "o01", "text": "오늘 점심 뭐 먹지", "route": "offtopic"}
+{"id": "o02", "text": "내일 서울 날씨 어때", "route": "offtopic"}
+{"id": "o03", "text": "파이썬 리스트 정렬하는 법", "route": "offtopic"}
+{"id": "o04", "text": "주말에 볼 영화 추천해줘", "route": "offtopic"}
+{"id": "o05", "text": "환율 지금 얼마야", "route": "offtopic"}

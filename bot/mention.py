@@ -1,6 +1,7 @@
 """`@봇` 멘션 자연어 질문 (기존 /정책질문을 대체).
 
 입력 방식만 바뀌었고 검색·답변은 그대로 FastAPI(`/policies/answers`)를 쓴다.
+API가 앞단에서 질문을 분류하면(ROUTE_ENABLED) 잡담·정리 요청·무관한 질문은 `route`와 짧은 답만 돌아온다.
 멘션 질문은 읽기 전용이다. 정리(쓰기)는 /정책정리 명령어로만 한다.
 
 언제 답하나
@@ -206,5 +207,8 @@ async def handle_mention(message: discord.Message, bot_user: discord.abc.User) -
         return
     if code != 200:
         await message.reply(f"답변 실패 ({code}): {data.get('detail')}", mention_author=False)
+        return
+    if data.get("route", "policy") != "policy":  # 잡담·정리 요청·무관 (API 앞단 분류): 검색 없이 짧은 답
+        await message.reply(data["answer"], mention_author=False)
         return
     await send_chunked(message, format_answer(question, data))

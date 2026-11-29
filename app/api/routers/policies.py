@@ -9,7 +9,7 @@ import logging
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 
-from app.api.deps import get_generator, get_retriever, require_api_key
+from app.api.deps import get_generator, get_question_router, get_retriever, require_api_key
 from app import limits
 from app.api.schemas import AnswerRequest, AnswerResponse, PolicyHit, QuotaInfo, SearchResponse, UsageInfo
 from shared.config import Settings, get_settings
@@ -76,6 +76,7 @@ def answer_policy_question(
     generator: AnswerGenerator = Depends(get_generator),
     s: Settings = Depends(get_settings),
     x_user_id: str | None = Header(default=None, description="호출한 사용자 ID (봇이 Discord 사용자 ID를 넣음)"),
+    question_router=Depends(get_question_router),
 ):
     # 검색(리랭크)도 돈이 들므로 제한 확인을 가장 먼저 한다
     try:
@@ -83,6 +84,18 @@ def answer_policy_question(
     except limits.LimitExceeded as e:
         # 429 Too Many Requests: 요청 자체는 올바르지만 허용량을 넘었다는 뜻
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, str(e)) from e
+
+    if question_router is not None:  # 잡담·정리 요청·무관한 질문은 검색·답변 없이 (Haiku 1회)
+        routed = question_router.classify(body.question, body.context, user=x_user_id)
+        log.info("질문 분류: %s%s", routed.route, " (실패 → policy)" if routed.fallback else "",
+                 extra={"route": routed.route})
+        if routed.route != "policy":
+            u = routed.usage
+            return AnswerResponse(
+                route=routed.route, quota=QuotaInfo(**quota), question=body.question, answer=routed.reply, sources=[],
+                usage=UsageInfo(model=u.model, input_tokens=u.input_tokens, output_tokens=u.output_tokens,
+                                latency_ms=u.latency_ms, cost_usd=u.cost_usd) if u else None,
+            )
 
     try:
         hits = retriever.search(search_query(body.question, body.context), k=body.k, area=body.area,

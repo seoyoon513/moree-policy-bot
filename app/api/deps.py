@@ -41,6 +41,19 @@ def get_reranker(api_key: str, model: str, min_relevance: int):
     return LLMReranker(api_key, model, min_relevance)
 
 
+@lru_cache
+def _question_router(api_key: str, model: str):
+    from app.rag.question_router import QuestionRouter
+    return QuestionRouter(api_key, model)
+
+
+def get_question_router(s: Settings = Depends(get_settings)):
+    """멘션 질문 앞단 분류기. 꺼져 있거나 키가 없으면 None → 전부 정책 질문으로 처리."""
+    if not (s.route_enabled and s.anthropic_api_key):
+        return None
+    return _question_router(s.anthropic_api_key, s.route_model)
+
+
 def get_generator(s: Settings = Depends(get_settings)) -> AnswerGenerator:
     if not s.anthropic_api_key:
         # 기능이 설정되지 않은 건 클라이언트 잘못이 아니므로 503
