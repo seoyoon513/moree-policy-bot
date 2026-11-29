@@ -4,6 +4,13 @@
 - 화면 ID(XX-05)는 접히는 제목("XX-05. 목록 편집")에, 기능 ID(XX-05-03)는 그 아래 "기능 요구사항" 표의 첫 칸에 있다.
 - 그래서 정책 하나 = 표의 한 행. 반영 제안 댓글도 이 행(block_id)에 단다.
 
+정책서 두 종류 (2026-11-27 규칙)
+- 기준 정책서: 영역별 확정 정책. ID = 영역-화면-줄 (EX-04-01)
+- 기획서: 새 기획을 먼저 따로 쓰고 출시 후 기준 정책서에 병합. 제목 "[영역-기능] 이름 버전"
+  ("[EX-PR] 탐험-인기 지역 바로가기 1.4.0"), ID = 영역-기능-화면-줄 (EX-PR-01-04).
+  병합해도 ID가 그대로라 결정 기록과의 연결이 끊기지 않는다.
+  화면 ID와 줄 ID는 하이픈 개수가 아니라 두 번째 칸이 글자(기능 코드)인지 숫자인지로 구분된다.
+
 가져오기(fetch_tree)와 파싱(parse_tree)을 나눴다. parse_tree는 API 없이 도는 순수 함수라 가짜 블록으로 테스트한다.
 LLM 호출이 없어서 사용량 기록 대상이 아니다.
 """
@@ -16,8 +23,12 @@ from pathlib import Path
 
 from app.notion.client import notion_id  # noqa: F401  (예전 import 경로 유지)
 
-POLICY_ID_RE = re.compile(r"^[A-Z]{2,4}-\d{2}(?:-\d{2})?$")
-SCREEN_HEADING_RE = re.compile(r"^\s*([A-Z]{2,4}-\d{2})\b")
+# 접두어 = 영역(EX) 또는 영역-기능(EX-PR). 그 뒤 화면 번호, 줄 번호(선택)
+_PREFIX = r"[A-Z]{2,4}(?:-[A-Z]{2,4})?"
+POLICY_ID_RE = re.compile(rf"^{_PREFIX}-\d{{2}}(?:-\d{{2}})?$")
+SCREEN_HEADING_RE = re.compile(rf"^\s*({_PREFIX}-\d{{2}})\b")
+# 기획서 제목: "[EX-PR] 탐험-인기 지역 바로가기 1.4.0". "[탐험,마이홈] …"처럼 코드가 아니면 기준 정책서
+PLAN_TITLE_RE = re.compile(r"^\s*\[([A-Z]{2,4}-[A-Z]{2,4})\]")
 VERSION_RE = re.compile(r"\d+\.\d+\.\d+")
 HEADINGS = {"heading_1": 1, "heading_2": 2, "heading_3": 3, "heading_4": 4}
 
@@ -50,6 +61,11 @@ class SpecDocument:
     entries: list[SpecEntry]
     screens: dict[str, dict]   # screen_id → {title, purpose, heading_id}
     warnings: list[str]
+    kind: str = "base"         # base(기준 정책서) | plan(기획서) — classify_title
+    code: str = ""             # 기획서 코드 (EX-PR). 기준 정책서는 ""
+    version: str = ""          # 제목의 버전 (1.4.0)
+    overview: dict[str, str] = field(default_factory=dict)  # 화면 밖 "항목 | 내용" 표 (기능명·한 줄 정의 등)
+    links: list[str] = field(default_factory=list)          # 표 밖의 Figma 링크 (스레드의 링크와 맞춰 볼 단서)
 
     def by_id(self) -> dict[str, SpecEntry]:
         return {e.policy_id: e for e in self.entries if e.policy_id}
@@ -78,12 +94,25 @@ class _Parser:
         self.entries: list[SpecEntry] = []
         self.screens: dict[str, dict] = {}
         self.warnings: list[str] = []
+        self.overview: dict[str, str] = {}
+        self.links: list[str] = []
+
+    def _collect_links(self, b: dict) -> None:
+        data = b.get(b["type"])
+        if not isinstance(data, dict):
+            return
+        for t in data.get("rich_text", []):
+            href = t.get("href") or ((t.get("text") or {}).get("link") or {}).get("url")
+            if href and "figma.com" in href and href not in self.links:
+                self.links.append(href)
 
     # 제목 스택: [(level, text, block_id, color)]
     def walk(self, blocks: list[dict], parent_id: str, stack: list[tuple]) -> None:
         stack = list(stack)
         for b in blocks:
             t = b["type"]
+            if t != "table":
+                self._collect_links(b)
             if t in HEADINGS:
                 level = HEADINGS[t]
                 while stack and stack[-1][0] >= level:
@@ -116,11 +145,13 @@ class _Parser:
         tags = sorted({v for _, text, _, _ in stack for v in VERSION_RE.findall(text)})
         colors = [c for _, _, _, c in stack if c != "default"]
 
-        # "항목 | 내용" 표는 정책이 아니라 화면 정보
+        # "항목 | 내용" 표는 정책이 아니라 화면 정보 (화면 밖이면 문서 개요: 기능명·한 줄 정의 등)
         if header and header[0] == "항목":
             for _, row in data:
                 if len(row) > 1 and row[0] == "화면 목적" and screen_id in self.screens:
                     self.screens[screen_id]["purpose"] = row[1]
+                elif len(row) > 1 and not screen_id and row[0] and row[1]:
+                    self.overview.setdefault(row[0], row[1])
             return
 
         has_id = any(POLICY_ID_RE.match(row[0]) for _, row in data if row)
@@ -191,9 +222,34 @@ def parse_tree(page: dict, blocks: list[dict]) -> SpecDocument:
     p = _Parser(page["id"])
     p.walk(blocks, page["id"], [])
     p.dedupe()
+    title = next((plain(v["title"]) for v in page.get("properties", {}).values() if v.get("type") == "title"), "")
+    kind, code, warning = classify_title(title, [e.policy_id for e in p.entries if e.policy_id])
+    if warning:
+        p.warnings.append(warning)
     p.warnings = list(dict.fromkeys(p.warnings))  # 복사된 중복 행이 같은 경고를 또 내지 않게
-    title =next((plain(v["title"]) for v in page.get("properties", {}).values() if v.get("type") == "title"), "")
-    return SpecDocument(page["id"], page.get("url", ""), title, p.entries, p.screens, p.warnings)
+    versions = VERSION_RE.findall(title)
+    return SpecDocument(page["id"], page.get("url", ""), title, p.entries, p.screens, p.warnings,
+                        kind=kind, code=code, version=versions[-1] if versions else "",
+                        overview=p.overview, links=p.links)
+
+
+def classify_title(title: str, ids: list[str]) -> tuple[str, str, str | None]:
+    """제목으로 기준 정책서(base)·기획서(plan)를 나눈다 → (kind, code, 경고).
+    "[EX-PR] …"이고 ID가 그 코드로 시작하면(또는 아직 ID가 없으면) 기획서.
+    제목 코드와 ID 접두어가 다르면("[EX-MY] 북마크"인데 ID는 BM-…) ID 쪽을 믿어 기준 정책서로 본다."""
+    m = PLAN_TITLE_RE.match(title)
+    if not m:
+        return "base", "", None
+    code = m.group(1)
+    if ids and not any(i.startswith(code + "-") for i in ids):
+        prefixes = sorted({area_code(i) for i in ids})
+        return "base", "", f"제목 코드 [{code}]와 ID 접두어({', '.join(prefixes)})가 달라 기준 정책서로 봄"
+    return "plan", code, None
+
+
+def area_code(policy_id: str) -> str:
+    """정책 ID의 영역 코드 (EX-PR-01-04 → EX, RV-03-04 → RV). 기능영역을 ID에서 정할 때 쓴다."""
+    return policy_id.split("-", 1)[0]
 
 
 async def fetch_tree(client, block_id: str) -> list[dict]:

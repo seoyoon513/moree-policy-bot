@@ -2,6 +2,7 @@
 
     python -m scripts.dump_spec              # .env NOTION_SPEC_PAGES의 모든 정책서
     python -m scripts.dump_spec <페이지 URL/ID> [--json]
+    python -m scripts.dump_spec --root <모음 페이지 URL/ID>   # 자동 발견 결과 (기준/기획 · 영역 · 중복 ID)
 """
 import argparse
 import asyncio
@@ -47,11 +48,33 @@ async def dump(page_ids: list[str], as_json: bool) -> None:
                 print(f"  - {w}")
 
 
+async def dump_root(root: str) -> None:
+    """NOTION_SPEC_ROOT로 무엇이 잡히는지 미리 본다 (설정 전 확인용)."""
+    from app.notion.client import new_async_client
+    from app.rag import spec_index
+    s = _s.model_copy(update={"notion_spec_root": root, "notion_spec_pages": ""})
+    specs = await spec_index.load_specs(s, client=new_async_client(s.notion_token))
+    print(f"정책서 {len(specs)}개 (정책 ID가 없는 페이지는 제외)\n")
+    for doc, areas in specs:
+        kind = f"기획 {doc.code} {doc.version}" if doc.kind == "plan" else "기준"
+        print(f"  [{kind:16}] {doc.title[:40]:40} 영역={areas[0] if areas else '-':14} "
+              f"ID {len(doc.by_id()):3} · 화면 {len(doc.screens):2}" + (f" · 경고 {len(doc.warnings)}" if doc.warnings else ""))
+    dup = spec_index.duplicate_ids([d for d, _ in specs])
+    if dup:
+        print(f"\n⚠️ 같은 정책 ID가 여러 정책서에: {len(dup)}개")
+        for pid, titles in list(dup.items())[:5]:
+            print(f"  {pid}: {' / '.join(titles)}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("page", nargs="?", help="정책서 페이지 URL 또는 ID (없으면 NOTION_SPEC_PAGES 전부)")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--root", help="정책서 모음 페이지: 자동 발견 결과만 요약")
     args = ap.parse_args()
+    if args.root:
+        asyncio.run(dump_root(extract_id(args.root)))
+        return
     pages = [extract_id(args.page)] if args.page else list(NOTION_SPEC_PAGES.values())
     if not pages:
         raise SystemExit("정책서 페이지를 인자로 주거나 .env에 NOTION_SPEC_PAGES를 설정해 주세요.")

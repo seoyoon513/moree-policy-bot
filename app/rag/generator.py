@@ -21,6 +21,8 @@ SYSTEM_PROMPT = """너는 팀의 제품 정책 조회 도우미다. 반드시 <c
 문서 종류: kind="정책서"는 팀의 기준 문서(노션 기능명세서)이고, kind="결정기록"은 디스코드 논의를 정리한 기록이다.
 둘의 내용이 다르면 3번에 [충돌]로 쓰고, 결정기록의 결정일이 정책서 수정일보다 늦으면 "정책서 반영 전 변경일 수 있음"을 붙인다.
 정책서에는 상태·결정자가 없다. 정책서 근거만 있으면 "정책서 기준"이라고 쓰고 결정자는 비워 둔다.
+kind="기획서"는 아직 출시 전인 새 기획(version 표시)으로, 출시 후 기준 정책서에 병합된다. 현재 정책과 섞지 말고
+"현재: …(정책서) / {version} 기획(출시 전): …"처럼 나눠 쓴다. 기획서에만 있으면 "현재 앱에는 없고 {version} 기획에 있음"이라고 쓴다.
 문서에 note="재논의 중 …"이 있으면 그 문서가 가리키는 최종결정은 아직 유효하다.
 최신 결론은 그 최종결정으로 쓰고 "현재 A, B로 변경 논의 중"처럼 재논의 내용을 바로 붙인다.
 <conversation>이 있으면 질문의 지시어("이거", "그럼 비회원은?")를 이해하는 데만 쓴다.
@@ -50,7 +52,10 @@ def build_context(hits: list[SearchHit]) -> str:
     for i, h in enumerate(hits, 1):
         note = f' note="{notes[i]}"' if i in notes else ""
         kind = "정책서" if h.metadata.get("doc_type") == "정책서" else "결정기록"
-        blocks.append(f'<doc id="{i}" kind="{kind}" title="{h.title}" url="{h.url}"{note}>\n{h.text}\n</doc>')
+        version = ""
+        if kind == "정책서" and h.metadata.get("spec_kind") == "기획":
+            kind, version = "기획서", f' version="{h.metadata.get("spec_version", "")}"'
+        blocks.append(f'<doc id="{i}" kind="{kind}"{version} title="{h.title}" url="{h.url}"{note}>\n{h.text}\n</doc>')
     return "<context>\n" + "\n".join(blocks) + "\n</context>"
 
 

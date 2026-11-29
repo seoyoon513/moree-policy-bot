@@ -58,6 +58,10 @@ class Settings(BaseSettings):
     # --- 정책서 인덱싱 (EXPERIMENTS 4-1) ---
     # 봇의 NOTION_SPEC_PAGES와 같은 값: "북마크=<페이지 URL/ID>,리뷰=<...>" ("*"는 기본 정책서). 비우면 결정 DB만 인덱싱
     notion_spec_pages: str = ""
+    # 정책서를 모아 둔 노션 페이지. 그 아래 페이지(토글·컬럼 안 포함, 손자 페이지는 제외) 중 정책 ID가 있는 것을
+    # 자동으로 정책서로 본다: 제목 "[영역-기능] 이름 버전"이면 기획서, 아니면 기준 정책서. 병합이 끝난 기획서는
+    # 이 페이지 밖으로 옮기면 빠진다. NOTION_SPEC_PAGES와 같이 쓸 수 있다
+    notion_spec_root: str = ""
     spec_index_enabled: bool = True
 
     # --- 원천 정책서 반영 제안 (spec_reflect.py) ---
