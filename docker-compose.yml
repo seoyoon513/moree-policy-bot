@@ -30,6 +30,8 @@ services:
     cpus: 1.0
     volumes:
       - ${DATA_HOST_DIR:-./data}:/app/data            # 호스트 폴더 ↔ 컨테이너 폴더. 인덱스·히스토리·usage 로그 보존
+      # 코드 질문용 읽기 전용 deploy key (DEPLOY 8). 키는 git·이미지에 넣지 않고 실행할 때만 읽기 전용으로
+      - ${CODE_SECRETS_DIR:-./secrets}:/app/secrets:ro
     ports:
       # "호스트IP:호스트포트:컨테이너포트"
       # 127.0.0.1 로 묶으면 서버 자기 자신만 접근 가능 (인터넷에서 8000번으로 못 들어옴).
