@@ -75,6 +75,15 @@ def get_discussion_retriever(embedder: Embedder = Depends(get_embedder),
     return Retriever(embedder, store, min_score=s.rag_min_score)
 
 
+def get_code_qa(s: Settings = Depends(get_settings)):
+    """개발자용 코드 질문. 꺼져 있거나 키·레포가 없으면 None (질문은 코드 안내 문구로 끝난다)."""
+    if not (s.code_enabled and s.anthropic_api_key and s.code_repo_path):
+        return None
+    from app.code_qa import CodeQA, CodeRepo
+    return CodeQA(CodeRepo(s.code_repo_path), s.anthropic_api_key, s.code_model or s.llm_model,
+                  s.code_max_steps, s.code_max_input_tokens)
+
+
 def get_generator(s: Settings = Depends(get_settings)) -> AnswerGenerator:
     if not s.anthropic_api_key:
         # 기능이 설정되지 않은 건 클라이언트 잘못이 아니므로 503

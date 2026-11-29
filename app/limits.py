@@ -40,6 +40,13 @@ def answers_today(user: str, now: datetime | None = None) -> int:
                if r.get("feature") == "answer" and r.get("user") == user and _kst(r["ts"]).date() == today)
 
 
+def code_answers_today(user: str, now: datetime | None = None) -> int:
+    """코드 질문 수 = 오늘 이 사용자의 code_qa 요청 수 (도구 루프로 호출이 여러 번이라 request_id로 센다)."""
+    today = (now or datetime.now(KST)).astimezone(KST).date()
+    return len({r.get("request_id") for r in usage_log.load(days=2)
+                if r.get("feature") == "code_qa" and r.get("user") == user and _kst(r["ts"]).date() == today})
+
+
 def month_spend(now: datetime | None = None) -> float:
     n = (now or datetime.now(KST)).astimezone(KST)
     return round(sum(r.get("cost_usd", 0.0) for r in usage_log.load(days=32)

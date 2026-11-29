@@ -114,6 +114,19 @@ class Settings(BaseSettings):
     discussion_weak_score: int = 3
     discussion_k: int = 3                # 논의에서 가져올 스레드 수
 
+    # --- 개발자용 코드 질문 (EXPERIMENTS 7, app/code_qa.py) ---
+    # 서버에 읽기 전용으로 clone한 앱 레포를 도구로 읽어 답한다. 질문 분류(ROUTE_ENABLED)가 code로 나눈 것만
+    code_enabled: bool = False
+    code_repo_path: str = ""          # clone 위치 (예: /srv/app-repo)
+    code_repo_url: str = ""           # 근거 링크용 (예: https://github.com/<org>/<repo>/blob/main)
+    code_role_ids: str = ""           # 쓸 수 있는 디스코드 역할 ID (쉼표) — 개발자 역할
+    code_channel_ids: str = ""        # 답하는 채널 ID (쉼표, 스레드는 부모 채널) — 비개발자가 코드를 보지 않게
+    code_model: str = ""              # 비우면 CLAUDE_MODEL
+    code_max_steps: int = 8           # 도구 호출 반복 상한
+    code_max_input_tokens: int = 80000
+    code_daily_limit: int = 10        # 사용자별 하루 코드 질문 수 (0 = 무제한)
+    code_pull_minutes: int = 0        # 처리기가 git pull 하는 간격 (0 = 안 함)
+
     # --- 청킹 ---
     chunk_size: int = 800
     chunk_overlap: int = 100
@@ -171,6 +184,12 @@ class Settings(BaseSettings):
     def pm_user_id_list(self) -> list[str]:
         return _csv(self.notion_pm_user_ids)
 
+    def code_roles(self) -> set[str]:
+        return set(_csv(self.code_role_ids))
+
+    def code_channels(self) -> set[str]:
+        return set(_csv(self.code_channel_ids))
+
     def discussion_channels(self) -> set[int]:
         return {int(x) for x in _csv(self.discussion_channel_ids) if x.isdigit()}
 
@@ -206,6 +225,13 @@ class Settings(BaseSettings):
             out.append(f"LOG_FORMAT은 text|json 중 하나여야 해요 (지금: {self.log_format}).")
         if self.rag_source not in ("auto", "notion", "jsonl"):
             out.append(f"RAG_SOURCE는 auto|notion|jsonl 중 하나여야 해요 (지금: {self.rag_source}).")
+        if role == "api" and self.code_enabled:
+            if not self.code_repo_path or not os.path.isdir(self.code_repo_path):
+                out.append(f"CODE_ENABLED인데 CODE_REPO_PATH({self.code_repo_path or '비어 있음'})가 없어요.")
+            if not self.api_key:
+                out.append("CODE_ENABLED면 API_KEY가 필요해요 (봇이 보낸 역할·채널 헤더를 믿으려면 봇만 호출할 수 있어야 함).")
+            if not (self.code_role_ids and self.code_channel_ids):
+                out.append("CODE_ENABLED면 CODE_ROLE_IDS·CODE_CHANNEL_IDS를 지정해야 해요 (비개발자가 코드를 보지 않게).")
         if self.app_env not in ("test", "prod"):
             out.append(f"APP_ENV는 test|prod 중 하나여야 해요 (지금: {self.app_env}).")
         if self.app_env == "prod":  # 팀 데이터를 다루는 환경은 안전장치를 비워 둔 채 띄우지 않는다
