@@ -185,3 +185,10 @@ def test_handle_mention_greeting_default_for_others(ask, tmp_path, monkeypatch):
     monkeypatch.setattr(mention, "GREETINGS_FILE", tmp_path / "none.json")
     replies, calls = ask("<@999> ㅎㅇ", author=NS(id=77, bot=False, display_name="사용자B"))
     assert calls == [] and replies == [mention.DEFAULT_GREETING]
+
+
+def test_code_answer_lists_files_on_one_line():
+    data = {"route": "code", "answer": "브랜치: develop\n3초", "usage": None,
+            "sources": [{"title": "A.kt", "url": "https://g/blob/develop/x/A.kt"}, {"title": "B.kt", "url": ""}]}
+    text = mention.format_answer("q", data)
+    assert "[A.kt](https://g/blob/develop/x/A.kt) · B.kt" in text and "[1]" not in text

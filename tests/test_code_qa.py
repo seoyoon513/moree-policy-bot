@@ -201,7 +201,7 @@ def test_answers_endpoint_routes_code_questions_with_permission():
         ok = c.post("/policies/answers", json={"question": "스킵 지연 상수 어디?"}, headers={"X-User-Id": "11"}).json()
         assert ok["route"] == "code" and ok["answer"].startswith("3초")
         assert ok["sources"][0]["url"] == "https://github.com/o/r/blob/develop/app/SkipButton.kt"
-        assert ok["sources"][0]["title"] == "app/SkipButton.kt (develop)"
+        assert ok["sources"][0]["title"] == "SkipButton.kt"
         no = c.post("/policies/answers", json={"question": "스킵 지연 상수 어디?"}, headers={"X-User-Id": "33"}).json()
         assert no["route"] == "code" and "개발자만" in no["answer"] and no["sources"] == []
     finally:

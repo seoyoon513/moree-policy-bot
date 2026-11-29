@@ -32,9 +32,10 @@ SKIP_DIRS = {".git", ".gradle", ".idea", "build", "node_modules", ".cxx", "Pods"
 TEXT_EXT = {".kt", ".kts", ".java", ".xml", ".gradle", ".swift", ".py", ".ts", ".tsx", ".js", ".json", ".md",
             ".toml", ".yml", ".yaml", ".properties", ".pro", ".txt", ".m", ".h"}
 MAX_FILE_BYTES = 400_000
-READ_MAX_LINES = 200
+READ_MAX_LINES = 120   # 필요한 부분만 읽게 (긴 파일은 start로 이어 읽기)
 SEARCH_MAX_HITS = 40
 GIT_TIMEOUT = 60
+ANSWER_MAX_TOKENS = 900   # 짧게 답하게 하는 상한 (디스코드 한 메시지 안에 들어가게)
 
 
 def blocked(path: str | PurePosixPath) -> bool:
@@ -189,8 +190,14 @@ TOOLS = [
 PROMPT = """너는 팀 앱 레포의 코드를 읽고 개발자 질문에 답한다. 도구로 직접 확인한 코드만 근거로 쓴다.
 질문에 브랜치나 버전(예: 1.4.0, 릴리즈, develop)이 나오면 list_branches로 맞는 브랜치를 찾아 모든 도구에 branch로 넘긴다.
 없으면 branch를 비운다(기본 브랜치). 브랜치끼리 비교하라는 질문이면 각 브랜치를 따로 읽는다.
-먼저 search_code로 위치를 찾고, 필요한 부분만 read_file로 읽는다. 추측으로 답하지 않는다. 못 찾으면 못 찾았다고 쓴다.
-답은 한국어로 짧게: 첫 줄에 본 브랜치(`브랜치: develop`) → 결론 → 근거 위치(`경로:줄`) → 필요하면 핵심 코드 몇 줄.
+먼저 search_code로 위치를 찾고, 질문에 답할 만큼만 read_file로 읽는다. 답이 나오면 더 읽지 않는다. 추측하지 않고, 못 찾으면 못 찾았다고 쓴다.
+
+답은 질문이 묻는 것만 짧게 쓴다. 질문의 핵심 단어가 범위다.
+- "조건"·"언제 보여"를 물으면 노출·분기 조건만 쓴다. 누른 뒤의 동작, ViewModel·API 처리 흐름, 실패 처리는
+  질문에 "동작", "흐름", "누르면", "처리"가 있을 때만 쓴다. "어디 있어"를 물으면 위치만 쓴다.
+- 형식: 첫 줄 `브랜치: <이름>` → 결론 1~2문장 → 근거 불릿 최대 4개 (각 불릿 끝에 `파일명:줄`).
+- 코드 블록은 꼭 필요할 때만 1개, 10줄 이내. 번호 붙은 섹션·"참고"·"함정"·추가 제안은 쓰지 않는다.
+- 범위 밖이지만 알아 둘 만한 게 있으면 마지막에 "더 볼 것: 누른 뒤 동작" 처럼 이름만 한 줄로 쓴다 (질문하면 답한다).
 정책(기획) 판단은 하지 않고 코드가 실제로 어떻게 동작하는지만 말한다."""
 
 
@@ -257,7 +264,7 @@ class CodeQA:
             elif last:
                 stopped = f"반복 상한({self.max_steps}회)"
             kwargs = {"tools": TOOLS, "tool_choice": {"type": "none"}} if last else {"tools": TOOLS}
-            msg = self.llm.create("code_qa", model=self.model, user=user, max_tokens=1500, system=PROMPT,
+            msg = self.llm.create("code_qa", model=self.model, user=user, max_tokens=ANSWER_MAX_TOKENS, system=PROMPT,
                                   messages=messages, **kwargs)
             u = getattr(msg, "usage_record", None)
             total = _add(total, u)

@@ -172,10 +172,13 @@ async def collect_context(message: discord.Message, bot_user: discord.abc.User) 
 
 
 def format_answer(question: str, data: dict) -> str:
-    sources = "\n".join(
-        f"[{i}] [{s['title']}]({s['url']})" if s.get("url") else f"[{i}] {s['title']}"
-        for i, s in enumerate(data["sources"], 1)
-    )
+    if data.get("route") == "code":  # 코드 질문: 파일 이름만 한 줄로 (경로·브랜치는 링크와 답 첫 줄에 있다)
+        sources = " · ".join(f"[{s['title']}]({s['url']})" if s.get("url") else s["title"] for s in data["sources"])
+    else:
+        sources = "\n".join(
+            f"[{i}] [{s['title']}]({s['url']})" if s.get("url") else f"[{i}] {s['title']}"
+            for i, s in enumerate(data["sources"], 1)
+        )
     u = data.get("usage")
     q = data.get("quota") or {}
     quota = f" · 오늘 {q['used_today']}/{q['daily_limit']}회" if q.get("daily_limit") else ""
