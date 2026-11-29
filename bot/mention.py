@@ -42,6 +42,8 @@ IMAGES_DIR = Path("data/images")  # compose 볼륨(./data:/app/data) 안. image�
 RECENT_MESSAGES = 10          # 스레드 맥락으로 넣을 최근 메시지 수
 MESSAGE_CHARS = 400           # 맥락 메시지 1개당 최대 글자
 CONTEXT_CHARS = 5000          # 맥락 전체 최대 글자 (API 제한 6000보다 작게)
+DISCUSSION_NOTE = "🗨️ **정리된 정책에는 없어요.** 아직 정리되지 않은 디스코드 논의에서 찾은 내용이라 확정이 아닐 수 있어요."
+DISCUSSION_EXTRA_NOTE = "🗨️ 정리된 정책이 충분하지 않아 **아직 정리되지 않은 디스코드 논의도 함께** 참고했어요."
 ANSWER_PREFIX = "**Q. "       # 봇 답변의 첫 줄. 답장 대상이 봇 답변인지 알아볼 때도 쓴다
 
 HELP_TEXT = ("질문을 같이 적어 주세요. 예)\n"
@@ -211,4 +213,7 @@ async def handle_mention(message: discord.Message, bot_user: discord.abc.User) -
     if data.get("route", "policy") != "policy":  # 잡담·정리 요청·무관 (API 앞단 분류): 검색 없이 짧은 답
         await message.reply(data["answer"], mention_author=False)
         return
+    note = {"discussion": DISCUSSION_NOTE, "discussion_extra": DISCUSSION_EXTRA_NOTE}.get(data.get("fallback"))
+    if note:  # 정리 안 된 디스코드 논의를 근거에 넣은 답
+        data = data | {"answer": f"{note}\n\n{data['answer']}"}
     await send_chunked(message, format_answer(question, data))

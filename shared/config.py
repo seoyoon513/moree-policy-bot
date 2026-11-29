@@ -104,6 +104,16 @@ class Settings(BaseSettings):
     route_enabled: bool = False
     route_model: str = "claude-haiku-5-5"
 
+    # --- 정리 안 된 디스코드 논의 (EXPERIMENTS 6, app/discussions.py) ---
+    # API: 봇이 보낸 메시지를 쌓고 따로 인덱싱, 정책 문서에서 못 찾은 질문만 여기서 찾는다 ("미정리 논의"로 표시)
+    discussion_enabled: bool = False
+    # 봇: 메시지를 모을 채널 ID (쉼표 구분, 스레드·포럼 글은 부모 채널 ID). 비우면 아무것도 보내지 않는다
+    discussion_channel_ids: str = ""
+    discussion_backfill_days: int = 14   # 봇 시작 시 이 기간의 지난 메시지를 한 번 채운다 (0 = 안 함)
+    # 정책 검색 결과가 이 리랭크 점수(0~3) 미만뿐이면 '약함'으로 보고 논의도 같이 찾는다 (3 = 질문에 직접 답하는 문서)
+    discussion_weak_score: int = 3
+    discussion_k: int = 3                # 논의에서 가져올 스레드 수
+
     # --- 청킹 ---
     chunk_size: int = 800
     chunk_overlap: int = 100
@@ -160,6 +170,9 @@ class Settings(BaseSettings):
 
     def pm_user_id_list(self) -> list[str]:
         return _csv(self.notion_pm_user_ids)
+
+    def discussion_channels(self) -> set[int]:
+        return {int(x) for x in _csv(self.discussion_channel_ids) if x.isdigit()}
 
     def spec_pages_by_area(self) -> dict[str, str]:
         """"북마크=<페이지 URL/ID>,리뷰=<...>" → {기능영역: 페이지 값} (봇의 반영 제안용, "*"는 기본 정책서)."""

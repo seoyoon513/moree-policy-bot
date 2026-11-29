@@ -26,10 +26,12 @@ log = logging.getLogger("policy-worker")
 
 
 class Worker:
-    def __init__(self, settings: Settings, request_sync):
-        """request_sync: (settings) -> None, 블로킹 재인덱싱 요청 (app/api/routers/sync.request_sync를 감싼 것)."""
+    def __init__(self, settings: Settings, request_sync, discussions=None):
+        """request_sync: (settings) -> None, 블로킹 재인덱싱 요청 (app/api/routers/sync.request_sync를 감싼 것).
+        discussions: app.discussions.DiscussionIndexer (디스코드 논의 인덱싱, 꺼져 있으면 None)."""
         self.s = settings
         self.request_sync = request_sync
+        self.discussions = discussions
         self.last_sync = time.monotonic()  # 시작 직후엔 동기화하지 않는다 (재시작마다 전체 스캔 방지)
         self._sync_task: asyncio.Task | None = None
 
@@ -55,6 +57,11 @@ class Worker:
         if not out["synced"] and minutes and now - self.last_sync >= minutes * 60:
             self._sync_in_background(f"주기 동기화 ({minutes}분)")
             out["synced"] = True
+        if self.discussions is not None:  # 새 메시지가 쌓였을 때만 (파일 수정 시각 비교)
+            try:
+                out["discussions"] = await asyncio.to_thread(self.discussions.sync_if_changed) is not None
+            except Exception:  # noqa: BLE001 — 논의 인덱싱 실패가 후속 작업을 막으면 안 된다
+                log.exception("디스코드 논의 인덱싱 실패")
         return out
 
     async def run_forever(self) -> None:

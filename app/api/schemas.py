@@ -51,9 +51,28 @@ class QuotaInfo(BaseModel):
     monthly_budget_usd: float | None = None
 
 
+class DiscussionMessage(BaseModel):
+    """봇이 보내는 디스코드 메시지 하나 (app/discussions.py)."""
+    message_id: str
+    thread_id: str              # 스레드면 스레드 ID, 일반 채널 메시지면 채널 ID
+    thread_name: str = ""       # 스레드 제목 (일반 채널이면 "#채널")
+    channel_name: str = ""
+    author: str
+    content: str = Field(max_length=4000)
+    created_at: str             # ISO 8601
+    jump_url: str = ""
+
+
+class DiscussionBatch(BaseModel):
+    messages: list[DiscussionMessage] = Field(max_length=200)
+
+
 class AnswerResponse(BaseModel):
     # 앞단 분류 결과 (policy | chitchat | summarize | code | offtopic). 분류가 꺼져 있으면 항상 policy
     route: str = "policy"
+    # 정리 안 된 디스코드 논의를 근거에 넣었으면 (EXPERIMENTS 6):
+    # "discussion" = 정책 문서에서 못 찾아 논의로만 답함, "discussion_extra" = 정책 문서가 약해 논의도 같이 봄
+    fallback: str | None = None
     question: str
     answer: str
     sources: list[PolicyHit]

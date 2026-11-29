@@ -12,7 +12,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Request
 
 from app.api.deps import get_store
-from app.api.routers import policies, reconciliation, summaries, sync, usage
+from app.api.routers import discussions, policies, reconciliation, summaries, sync, usage
 from app import ops
 from shared.config import Settings, get_settings
 from shared.logging_setup import new_request_id, set_request_id, setup_logging
@@ -54,7 +54,12 @@ async def lifespan(_app: FastAPI):
         from app.api.deps import get_embedder, get_store
         from app.api.routers.sync import request_sync
         from app.worker import Worker
-        worker = Worker(s, lambda st: request_sync(st, get_embedder(), get_store()))
+        discussions = None
+        if s.discussion_enabled:
+            from app.api.deps import get_discussion_store
+            from app.discussions import DiscussionIndexer
+            discussions = DiscussionIndexer(s, get_embedder(), get_discussion_store())
+        worker = Worker(s, lambda st: request_sync(st, get_embedder(), get_store()), discussions)
         task = asyncio.create_task(worker.run_forever())
     yield
     if task:
@@ -99,6 +104,7 @@ app.include_router(summaries.router)
 app.include_router(sync.router)
 app.include_router(usage.router)
 app.include_router(reconciliation.router)
+app.include_router(discussions.router)
 
 
 @app.get("/health", tags=["ops"], summary="헬스체크: 응답하면 200, 내용(status)은 ok | degraded")

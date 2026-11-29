@@ -3,6 +3,7 @@
 /정책정리 : 스레드 메시지를 모아 API(POST /summaries)로 정리 → 승인 화면 → 승인 시 API가 저장
 /정책검색 : 저장된 결정 검색 (LLM 답변 없음)
 @봇 질문  : 저장된 결정을 근거로 자연어 질문에 답변 (mention.py, 읽기 전용)
+지정 채널 메시지는 API로 보내 '정리 안 된 논의' 검색에 쓴다 (discussions.py, DISCUSSION_CHANNEL_IDS)
 
 LLM·노션·원장은 API만 다룬다. 봇은 메시지 수집·화면·HTTP 호출만 한다.
 """
@@ -17,6 +18,7 @@ from shared import alerts
 from shared.config import get_settings
 from shared.logging_setup import new_request_id, setup_logging
 from shared.domain import ThreadMessage
+from bot import discussions
 from bot.mention import handle_mention, is_addressed
 from bot.policy_search import call_api, register_policy_commands
 from bot.thread_reader import to_thread_messages
@@ -60,10 +62,20 @@ class PolicyBot(discord.Client):
                 log.warning("GUILD_ID(%s) 밖의 서버에도 들어가 있어요: %s — 그 서버 메시지는 무시합니다", s.guild_id, others)
                 text += f"\n⚠️ GUILD_ID 밖의 서버 {len(others)}곳에도 들어가 있어요 (메시지는 무시). env 파일을 확인해 주세요."
             await asyncio.to_thread(alerts.notify, s, text)
+            if s.discussion_channels():  # 지난 메시지 채우기는 시작할 때 한 번 (오래 걸려도 다른 이벤트를 막지 않게)
+                self._backfill = asyncio.create_task(
+                    discussions.backfill(self, s.discussion_channels(), s.discussion_backfill_days))
+
+    def _watched(self, message: discord.Message) -> bool:
+        s = get_settings()
+        return s.handles_guild(message.guild.id if message.guild else None) and \
+            discussions.is_watched(message, s.discussion_channels())
 
     async def on_message(self, message: discord.Message):
         if not get_settings().handles_guild(message.guild.id if message.guild else None):
             return  # test/prod 봇이 서로의 서버에서 답하지 않게
+        if self._watched(message):  # 정리 안 된 논의 검색용 (답변을 기다리게 하지 않게 따로 보냄)
+            asyncio.create_task(discussions.send([discussions.to_payload(message)]))
         if self.user and is_addressed(message, self.user):
             new_request_id("m-")  # 멘션 질문 하나 = 요청 하나. API 호출까지 같은 ID로 로그를 묶는다
             log.info("멘션 질문 (message=%s, channel=%s)", message.id, message.channel.id)
@@ -72,6 +84,19 @@ class PolicyBot(discord.Client):
             except Exception:  # 한 질문의 실패가 봇 전체를 멈추지 않게
                 log.exception("멘션 질문 처리 실패 (message=%s)", message.id)
                 await message.reply("처리 중 오류가 났어요. 잠시 후 다시 물어봐 주세요.", mention_author=False)
+
+
+    async def on_message_edit(self, before: discord.Message, after: discord.Message):
+        if self._watched(after) and before.content != after.content:
+            await discussions.send([discussions.to_payload(after)])
+
+    async def on_raw_message_delete(self, payload: discord.RawMessageDeleteEvent):
+        s = get_settings()
+        channel = self.get_channel(payload.channel_id)
+        parent = getattr(channel, "parent", None)
+        ids = s.discussion_channels()
+        if ids and (payload.channel_id in ids or (parent is not None and parent.id in ids)):
+            await discussions.delete(payload.message_id)
 
 
 def startup_message(host: str, env: str = "test") -> str:

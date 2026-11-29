@@ -19,6 +19,14 @@ def get_store() -> VectorStore:
 
 
 @lru_cache
+def get_discussion_store() -> VectorStore:
+    """정리 안 된 디스코드 논의 전용 컬렉션 (정책 컬렉션과 섞지 않는다, app/discussions.py)."""
+    from app.discussions import collection_name
+    s = get_settings()
+    return VectorStore(s.chroma_path, collection_name(s))
+
+
+@lru_cache
 def get_embedder() -> Embedder:
     return build_embedder(get_settings())
 
@@ -52,6 +60,19 @@ def get_question_router(s: Settings = Depends(get_settings)):
     if not (s.route_enabled and s.anthropic_api_key):
         return None
     return _question_router(s.anthropic_api_key, s.route_model)
+
+
+def get_discussion_retriever(embedder: Embedder = Depends(get_embedder),
+                             s: Settings = Depends(get_settings)) -> Retriever | None:
+    """정책 문서에서 못 찾았을 때만 쓰는 검색기. 꺼져 있으면 None. 리랭크 설정은 정책 검색과 같게."""
+    if not s.discussion_enabled:
+        return None
+    store = get_discussion_store()
+    if s.rerank_enabled and s.anthropic_api_key:
+        return Retriever(embedder, store, min_score=s.rerank_min_score,
+                         reranker=get_reranker(s.anthropic_api_key, s.rerank_model, s.rerank_min_relevance),
+                         rerank_candidates=s.rerank_candidates)
+    return Retriever(embedder, store, min_score=s.rag_min_score)
 
 
 def get_generator(s: Settings = Depends(get_settings)) -> AnswerGenerator:

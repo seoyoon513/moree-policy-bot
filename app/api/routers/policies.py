@@ -9,7 +9,8 @@ import logging
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 
-from app.api.deps import get_generator, get_question_router, get_retriever, require_api_key
+from app.api.deps import (get_discussion_retriever, get_generator, get_question_router, get_retriever,
+                          require_api_key)
 from app import limits
 from app.api.schemas import AnswerRequest, AnswerResponse, PolicyHit, QuotaInfo, SearchResponse, UsageInfo
 from shared.config import Settings, get_settings
@@ -20,6 +21,15 @@ from app.rag.retriever import Retriever
 
 log = logging.getLogger("policy-api")
 router = APIRouter(prefix="/policies", tags=["policies"], dependencies=[Depends(require_api_key)])
+
+
+def weak_policy_hits(hits: list[SearchHit], weak_score: int) -> bool:
+    """정책 문서에서 '못 찾은' 것으로 볼지. 결과가 없거나, 리랭크했는데 직접 답하는 문서(weak_score점)가 없을 때.
+    리랭크를 안 했으면 점수가 없으니 결과가 없을 때만 (벡터 점수는 질문마다 편차가 커서 기준으로 쓰지 않는다)."""
+    if not hits:
+        return True
+    scores = [h.metadata.get("rerank") for h in hits if h.metadata.get("rerank") is not None]
+    return bool(scores) and max(scores) < weak_score
 
 
 def _to_hit(h: SearchHit, snippet_len: int = 300) -> PolicyHit:
@@ -77,6 +87,7 @@ def answer_policy_question(
     s: Settings = Depends(get_settings),
     x_user_id: str | None = Header(default=None, description="호출한 사용자 ID (봇이 Discord 사용자 ID를 넣음)"),
     question_router=Depends(get_question_router),
+    discussion_retriever: Retriever | None = Depends(get_discussion_retriever),
 ):
     # 검색(리랭크)도 돈이 들므로 제한 확인을 가장 먼저 한다
     try:
@@ -100,6 +111,15 @@ def answer_policy_question(
     try:
         hits = retriever.search(search_query(body.question, body.context), k=body.k, area=body.area,
                                 status=body.status)
+        fallback = None
+        if discussion_retriever is not None and weak_policy_hits(hits, s.discussion_weak_score):
+            # 정리된 결정·정책서에 없거나 약한 것뿐이면 정리 안 된 디스코드 논의도 찾는다 ("미정리 논의"로 표시해 답함)
+            extra = discussion_retriever.search(search_query(body.question, body.context), k=s.discussion_k)
+            if extra:
+                fallback = "discussion_extra" if hits else "discussion"
+                hits = hits + extra
+            log.info("정책 문서 %s → 디스코드 논의 %d건", "약함" if hits else "없음", len(extra),
+                     extra={"fallback": fallback})
         result = generator.answer(body.question, hits, user=x_user_id, context=body.context)
     except (LLMError, limits.LimitExceeded) as e:
         # 실패 로그·운영 알림은 app/llm.py가 이미 남겼다. 여기서는 HTTP 응답으로만 바꾼다
@@ -109,6 +129,7 @@ def answer_policy_question(
         quota["month_spend_usd"] = round(quota["month_spend_usd"] + result.usage.cost_usd, 4)
         limits.maybe_alert(s)
     return AnswerResponse(
+        fallback=fallback,
         quota=QuotaInfo(**quota),
         question=body.question,
         answer=result.text,
